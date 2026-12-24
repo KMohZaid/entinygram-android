@@ -19,9 +19,9 @@ on:
         required: false
         type: string
       prerelease:
-        description: 'Mark as a pre-release build (CI-channel-only, no GitHub release, adds a pre-release warning to the post)'
+        description: 'Build mode format: true = beta caption with attached APK (RICH_POST=0), false = rich post with embedded APK (RICH_POST=1). No GitHub release is published.'
         required: false
-        default: false
+        default: true
         type: boolean
       build_arm7:
         description: 'Also build an armeabi-v7a (32-bit) APK — rare, for old devices only. Not seen by the in-app updater.'
@@ -163,6 +163,58 @@ jobs:
           cargo run --locked --manifest-path engine/Cargo.toml -- bridge check-boundary
           cargo entiny prepare-host --apply --fetch
 
+      - name: Apply personal build identity
+        env:
+          APP_PACKAGE_ID: ${{ vars.APP_PACKAGE_ID || 'ua.entaytion.entinygram' }}
+          APP_DISPLAY_NAME: ${{ vars.APP_DISPLAY_NAME || 'entinyGram' }}
+        run: |
+          set -euo pipefail
+          if [ "$APP_PACKAGE_ID" != "ua.entaytion.entinygram" ]; then
+            python3 - "$APP_PACKAGE_ID" <<'PY'
+          import pathlib, sys
+          pkg = sys.argv[1]
+          old = "ua.entaytion.entinygram"
+          targets = [
+              "worktree/TMessagesProj_App/build.gradle",
+              "worktree/TMessagesProj/src/main/java/org/telegram/messenger/ContactsController.java",
+              "worktree/TMessagesProj/src/main/res/xml/auth.xml",
+              "worktree/TMessagesProj/src/main/res/xml/sync_contacts.xml",
+              "src/fork/helpers/security/SystemAccountHelper.kt",
+          ]
+          for path_str in targets:
+              p = pathlib.Path(path_str)
+              text = p.read_text(encoding="utf-8")
+              count = text.count(old)
+              assert count > 0, f"expected {old} in {path_str}"
+              p.write_text(text.replace(old, pkg), encoding="utf-8")
+              print(f"Updated {path_str}: {count} replacement(s)")
+          PY
+          fi
+          if [ "$APP_DISPLAY_NAME" != "entinyGram" ]; then
+            python3 - "$APP_DISPLAY_NAME" <<'PY'
+          import pathlib, re, sys
+          name = sys.argv[1]
+          updated = 0
+          for p in sorted(pathlib.Path("worktree/TMessagesProj/src/main/res").glob("values*/strings.xml")):
+              text = p.read_text(encoding="utf-8")
+              new_text = re.sub(
+                  r'(<string name="AppName">)entinyGram(</string>)',
+                  lambda m: f"{m.group(1)}{name}{m.group(2)}",
+                  text,
+              )
+              new_text = re.sub(
+                  r'(<string name="AppNameBeta">)entinyGram Beta(</string>)',
+                  lambda m: f"{m.group(1)}{name} Beta{m.group(2)}",
+                  new_text,
+              )
+              if new_text != text:
+                  p.write_text(new_text, encoding="utf-8")
+                  updated += 1
+          assert updated > 0, "expected AppName in values*/strings.xml"
+          print(f"Updated AppName in {updated} strings.xml file(s)")
+          PY
+          fi
+
       - name: Write google-services.json
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -180,7 +232,17 @@ jobs:
           INU_DAY_STATE: ${{ vars.INU_DAY_STATE || '' }}
           INU_TRACK_STATE: ${{ vars.INU_TRACK_STATE || '' }}
           PRERELEASE: ${{ (inputs.prerelease == true || inputs.prerelease == 'true') && 'true' || 'false' }}
-        run: cargo entiny release-version
+          APK_NAME_PREFIX: ${{ vars.APK_NAME_PREFIX || 'entinygram' }}
+        run: |
+          env -u GITHUB_OUTPUT cargo entiny release-version
+          if [ -n "$APK_NAME_PREFIX" ] && [ "$APK_NAME_PREFIX" != "entinygram" ]; then
+            jq --arg p "$APK_NAME_PREFIX" '
+              ."apk-arm64" |= sub("^entinygram"; $p) |
+              ."apk-arm7"  |= sub("^entinygram"; $p)
+            ' out/version.json > out/version.json.tmp
+            mv out/version.json.tmp out/version.json
+          fi
+          jq -r 'to_entries[] | "\(.key)=\(.value)"' out/version.json >> "$GITHUB_OUTPUT"
 
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
         with:
@@ -304,13 +366,14 @@ jobs:
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_PASSWORD:      ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS:         ${{ secrets.KEY_ALIAS }}
         run: |
           apksigner=$ANDROID_HOME/build-tools/35.0.0/apksigner
           for apk in out/*.apk; do
             "$apksigner" sign \
               --ks "$RUNNER_TEMP/release.keystore" \
               --ks-type PKCS12 \
-              --ks-key-alias mrtv \
+              --ks-key-alias "${KEY_ALIAS:-mrtv}" \
               --ks-pass "pass:$KEYSTORE_PASSWORD" \
               --key-pass "pass:$KEY_PASSWORD" \
               --v1-signing-enabled true \
@@ -434,7 +497,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -462,37 +525,7 @@ jobs:
           name: ${{ env.ARTIFACT_NAME }}-meta
           path: out
 
-      - name: Create GitHub release
-        if: ${{ inputs.prerelease != true && inputs.prerelease != 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag='${{ needs.meta.outputs.tag }}'
-
-          # Pre-releases skip this step (see `if:` above).
-          prev_tag=$(gh release list --exclude-pre-releases --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || echo "")
-
-          # Same compare link goes into the CI channel post (next step).
-          echo "RELEASE_TAG=$tag"        >> "$GITHUB_ENV"
-          echo "PREV_RELEASE_TAG=$prev_tag" >> "$GITHUB_ENV"
-
-          RELEASE_TAG="$tag" PREV_RELEASE_TAG="$prev_tag" \
-            cargo entiny release-github out > release_body.md
-
-          title=$(jq -r 'if (.base // "") != "" and (.label // "") != "" then "entinyGram \(.base) · \(.label)" else empty end' out/build-info.json)
-          title="${title:-$tag}"
-
-          # out/*.apk is arm64 alone, or arm64 + arm7 when build_arm7 was on.
-          gh release create "$tag" \
-            --target "$GITHUB_SHA" \
-            --title  "$title" \
-            --notes-file release_body.md \
-            out/*.apk || \
-          gh release upload "$tag" \
-            --clobber \
-            out/*.apk
-
-      - name: Upload to Telegram (CI channel + optional main channel)
+      - name: Upload to Telegram (entinyGram format)
         env:
           TELEGRAM_API_ID:       ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH:     ${{ secrets.TELEGRAM_API_HASH }}
@@ -506,31 +539,15 @@ jobs:
           RELEASE_COVER_URL:     ${{ inputs.release_cover_url }}
           GH_TOKEN:              ${{ github.token }}
           LAST_BUILD_SHA:        ${{ vars.LAST_BUILD_SHA }}
-          INPUT_MODE:            ${{ inputs.mode }}
         run: |
-          # Tags for the compare link. The release step is skipped for pre-releases,
-          # so use the commit SHA as the diff endpoint (the tag never exists on GitHub).
           if [ -z "${RELEASE_TAG:-}" ]; then
-            # Pre-release diffs start at the previous build (pre-release or stable), not the last stable tag.
             export PREV_RELEASE_TAG="$LAST_BUILD_SHA"
             if [ -z "$PREV_RELEASE_TAG" ]; then
               export PREV_RELEASE_TAG=$(gh release list --exclude-pre-releases --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || echo "")
             fi
             export RELEASE_TAG="$GITHUB_SHA"
           fi
-          # CI channel always. Main channel only for stable release+tg.
-          if [ "$INPUT_MODE" = 'release+tg' ] && [ "$PRE_RELEASE" != 'true' ]; then
-            cargo entiny release-send out
-          else
-            cargo entiny release-send out --ci-only
-          fi
-
-      - name: Publish changelog to website
-        continue-on-error: true
-        if: ${{ inputs.prerelease != true && inputs.prerelease != 'true' }}
-        env:
-          CHANGELOG_TOKEN: ${{ secrets.CHANGELOG_TOKEN }}
-        run: cargo entiny release-site out
+          cargo entiny release-send out --ci-only
 
       - name: Bump build variables
         continue-on-error: true
