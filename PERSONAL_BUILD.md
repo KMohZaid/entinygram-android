@@ -16,16 +16,19 @@ Instructions for human developers and AI agents building a side-by-side personal
 - `main` stays synced with upstream `entinyGram/android` for clean contributions/PRs.
 - `personal-build` carries only:
   - `.github/workflows/apk.yml` (personal build overrides)
+  - `personal-assets/chika_icon_adaptive.png` (custom Chibi Chika + entinyGram launcher icon)
   - `PERSONAL_BUILD.md` (this file)
 - On CI runners, `apk.yml` patches `worktree/` and `src/fork/helpers/security/SystemAccountHelper.kt` ephemerally after `cargo entiny setup --ci`:
   - `applicationId` → `vars.APP_PACKAGE_ID`
   - Android `accountType` (`ContactsController.java`, `auth.xml`, `sync_contacts.xml`, `SystemAccountHelper.kt`) → `vars.APP_PACKAGE_ID`
   - `AppName` / `AppNameBeta` across `values*/strings.xml` → `vars.APP_DISPLAY_NAME`
-  - APK filenames in `out/version.json` → `vars.APK_NAME_PREFIX` prefix (keeping `-beta`/`-arm64-<base>-<versionCode>.apk`)
+  - Launcher icon → `personal-assets/chika_icon_adaptive.png` (replaces `icon_foreground_inu` and `icon_foreground_inu_round`)
+  - APK filenames in `out/version.json` → `vars.APK_NAME_PREFIX` prefix (keeping `-beta`/`-arm64-<base>-<versionCode>.apk` and `armeabi-v7a`)
   - Signing alias → `secrets.KEY_ALIAS` (fallback `mrtv`)
+- Default builds produce **both `arm64-v8a` and `armeabi-v7a`**.
 - GitHub Releases and website changelog sync are **disabled**. Builds publish only:
   - 30-day signed APK GitHub Actions artifact
-  - Telegram message via `cargo entiny release-send out --ci-only` (MTProto, exact entinyGram format, supports APKs > 50 MB)
+  - Rich Telegram message (`RICH_POST=1`) via `cargo entiny release-send out --ci-only` (MTProto, exact `@entinyGramCI` rich format with both APKs embedded and expandable `what's new`)
 
 ## Required GitHub Secrets
 
@@ -45,7 +48,7 @@ Instructions for human developers and AI agents building a side-by-side personal
 | Name | Type | Current / Default | Upstream `entinyGram/android` Purpose |
 | --- | --- | --- | --- |
 | `APP_PACKAGE_ID` | Var | `dev.kmohzaid.entinygram.chika` | Personal only — enables side-by-side install |
-| `APP_DISPLAY_NAME` | Var | `entinyGram Chika` | Personal only — launcher & app label |
+| `APP_DISPLAY_NAME` | Var | `Chika entinyGram` | Personal only — launcher & app label |
 | `APK_NAME_PREFIX` | Var | `entinygram-chika` | Personal only — output APK filename prefix |
 | `TELEGRAM_CI_CHANNEL` | Var | Personal chat username | Target username for `--ci-only` Telegram upload |
 | `TELEGRAM_CHANNEL` | Var | Personal chat username | Fallback target username |

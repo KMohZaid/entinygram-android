@@ -19,14 +19,14 @@ on:
         required: false
         type: string
       prerelease:
-        description: 'Build mode format: true = beta caption with attached APK (RICH_POST=0), false = rich post with embedded APK (RICH_POST=1). No GitHub release is published.'
+        description: 'Build track label: true = beta N (with beta warning), false = release N. Always sends as a rich Telegram message with embedded APKs; no GitHub release is published.'
         required: false
         default: true
         type: boolean
       build_arm7:
-        description: 'Also build an armeabi-v7a (32-bit) APK — rare, for old devices only. Not seen by the in-app updater.'
+        description: 'Also build an armeabi-v7a (32-bit) APK alongside arm64-v8a.'
         required: false
-        default: false
+        default: true
         type: boolean
 
 concurrency:
@@ -213,6 +213,18 @@ jobs:
           assert updated > 0, "expected AppName in values*/strings.xml"
           print(f"Updated AppName in {updated} strings.xml file(s)")
           PY
+          fi
+          if [ -f personal-assets/chika_icon_adaptive.png ]; then
+            rm -f worktree/TMessagesProj/src/main/res/drawable/icon_foreground_inu.xml \
+                  worktree/TMessagesProj/src/main/res/drawable/icon_foreground_inu_round.xml
+            mkdir -p worktree/TMessagesProj/src/main/res/drawable-nodpi
+            cp personal-assets/chika_icon_adaptive.png worktree/TMessagesProj/src/main/res/drawable-nodpi/icon_foreground_inu.png
+            cp personal-assets/chika_icon_adaptive.png worktree/TMessagesProj/src/main/res/drawable-nodpi/icon_foreground_inu_round.png
+            test ! -e worktree/TMessagesProj/src/main/res/drawable/icon_foreground_inu.xml
+            test ! -e worktree/TMessagesProj/src/main/res/drawable/icon_foreground_inu_round.xml
+            test -f worktree/TMessagesProj/src/main/res/drawable-nodpi/icon_foreground_inu.png
+            test -f worktree/TMessagesProj/src/main/res/drawable-nodpi/icon_foreground_inu_round.png
+            echo "Applied custom Chika entinyGram launcher icon."
           fi
 
       - name: Write google-services.json
@@ -535,7 +547,7 @@ jobs:
           MTPROTO_SESSION:       ${{ secrets.MTPROTO_SESSION }}
           GH_VARS_TOKEN:         ${{ secrets.GH_VARS_TOKEN }}
           PRE_RELEASE:           ${{ inputs.prerelease }}
-          RICH_POST:             ${{ (inputs.prerelease == true || inputs.prerelease == 'true') && '0' || '1' }}
+          RICH_POST:             '1'
           RELEASE_COVER_URL:     ${{ inputs.release_cover_url }}
           GH_TOKEN:              ${{ github.token }}
           LAST_BUILD_SHA:        ${{ vars.LAST_BUILD_SHA }}
