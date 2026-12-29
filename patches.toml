@@ -4101,3 +4101,8 @@ message = "Switch the translator and copy the result from the translation window
 author = "KMohZaid 68484509+KMohZaid@users.noreply.github.com"
 date = "2026-12-29T04:51:18Z"
 message = "Release closed activities, chats, dialogs, rich message blocks, camera threads and VoIP listeners across teardown."
+
+[patches."chat/thanos-empty-view.patch"]
+author = "Oleksii Kulinich entaytion@gmail.com"
+date = "2026-12-29T11:04:40+02:00"
+message = "Give the delete effect a nonzero bitmap when the removed row has no size."

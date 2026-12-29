@@ -1178,6 +1178,7 @@ every patch that ever existed on `main`, built from git history. `E` lived in th
 | E534 | phone-country | active | label visible profile phone numbers by country or anonymous number | ported from [wwgtr/android](https://github.com/wwgtr/android/commit/dc79146cf0c4a28b034aec5a21a2d95340ebb18d) |
 | E535 | custom-feed-glass-fix | merged | avoid synchronous glass invalidation recursion between ChatActivity and MainTabsActivity in the custom channel feed | squashed into `feed/custom-feed` (2026-12-16) |
 | E600 | collapse-long-messages | active | shorten long messages and captions with an inline Show more link | |
+| E620 | lifecycle-memory-leaks | active | release closed activities, chats, dialogs, rich message blocks, camera threads and voip listeners held across teardown | |
 | E601 | disable-deleted-replies | active | disable local replying and quoting on kept deleted messages, clear the reply bar on live delete, and strip disabled replies before sending | |
 | E602 | voice-auto-download | active | honor automatic media download settings for voice notes in chat, notification previews and next-message preloading | |
 | E603 | forward-comment-after | active | send typed comment after forwarded messages in the share sheet and in-chat forward bar when enabled | |
@@ -1239,7 +1240,7 @@ every patch that ever existed on `main`, built from git history. `E` lived in th
 | E612 | copy-username-handle | active | copy a tapped profile username as @name when the toggle is on | |
 | E613 | deleted-reply-quote | active | send replies to kept deleted messages as quotes and their forwards as copies | |
 | E614 | sheet-switcher | active | pick the translator and copy the result from the translation window | |
-| E615 | lifecycle-memory-leaks | active | release closed activities, chats, dialogs, rich message blocks, camera threads and voip listeners held across teardown | |
+| E615 | thanos-empty-view | active | keep the delete animation from crashing on a row with no size | |
 
 ### patches: inugram (572)
 
