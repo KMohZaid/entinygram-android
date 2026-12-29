@@ -4096,3 +4096,8 @@ message = "Quote kept deleted messages in replies and forward them as copies whe
 author = "Oleksii Kulinich entaytion@gmail.com"
 date = "2026-12-28T15:00:49+02:00"
 message = "Switch the translator and copy the result from the translation window when the toggle is on."
+
+[patches."diagnostics/lifecycle-memory-leaks.patch"]
+author = "KMohZaid 68484509+KMohZaid@users.noreply.github.com"
+date = "2026-12-29T04:51:18Z"
+message = "Release closed activities, chats, dialogs, rich message blocks, camera threads and VoIP listeners across teardown."
