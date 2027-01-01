@@ -1,3 +1,41 @@
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/ImageLoader.java b/TMessagesProj/src/main/java/org/telegram/messenger/ImageLoader.java
+index 422864ce40..ea0bddc438 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/ImageLoader.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/ImageLoader.java
+@@ -566,12 +566,18 @@ public class ImageLoader {
+         protected void onPostExecute(final String result) {
+             if (result != null) {
+                 imageLoadQueue.postRunnable(() -> {
++                    if (imageLoadingByUrl.get(cacheImage.url) != cacheImage) {
++                        return;
++                    }
++                    cacheImage.artworkTask = null;
+                     cacheImage.httpTask = new HttpImageTask(cacheImage, 0, result);
+                     httpTasks.add(cacheImage.httpTask);
+                     runHttpTasks(false);
+                 });
+             } else if (canRetry) {
+                 artworkLoadError(cacheImage.url);
++            } else {
++                fileDidFailedLoad(cacheImage.url, 2);
+             }
+             imageLoadQueue.postRunnable(() -> runArtworkTasks(true));
+         }
+@@ -2118,10 +2124,13 @@ public class ImageLoader {
+             }
+             for (int a = 0; a < imageReceiverArray.size(); a++) {
+                 ImageReceiver imageReceiver = imageReceiverArray.get(a);
+-                imageLoadingByTag.remove(imageReceiver.getTag(type));
++                int receiverType = a < types.size() ? types.get(a) : type;
++                imageLoadingByTag.remove(imageReceiver.getTag(receiverType));
+             }
+             imageReceiverArray.clear();
+             imageReceiverGuidsArray.clear();
++            artworkTask = null;
++            httpTask = null;
+             if (url != null) {
+                 imageLoadingByUrl.remove(url);
+             }
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/RichMessageLayout.java b/TMessagesProj/src/main/java/org/telegram/messenger/RichMessageLayout.java
 index c0927dc08b..6cf6ece4b7 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/RichMessageLayout.java
@@ -1112,6 +1150,23 @@ index b112f45c15..58e8a949da 100644
              return false;
          }
      }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/TopicsFragment.java b/TMessagesProj/src/main/java/org/telegram/ui/TopicsFragment.java
+index eb63a37b68..c19919d507 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/TopicsFragment.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/TopicsFragment.java
+@@ -2740,6 +2740,12 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
+     @Override
+     public void onFragmentDestroy() {
+         notificationsLocker.unlock();
++        if (avatarContainer != null) {
++            if (avatarContainer.getSharedMediaPreloader() != null) {
++                avatarContainer.getSharedMediaPreloader().onDestroy(this);
++            }
++            avatarContainer.onDestroy();
++        }
+         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.storiesUpdated);
+         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.chatWasBoostedByUser);
+         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.chatInfoDidLoad);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/bots/BotBiometry.java b/TMessagesProj/src/main/java/org/telegram/ui/bots/BotBiometry.java
 index df3a854588..4051e64cdc 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/bots/BotBiometry.java
@@ -1267,3 +1322,357 @@ index 5785cd9d59..69a2046c47 100644
  
          if (intoTabs && (LaunchActivity.instance == null || LaunchActivity.instance.getBottomSheetTabsOverlay() == null)) {
              intoTabs = false;
+diff --git a/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoCameraController.java b/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoCameraController.java
+index ed77579d06..e9bb1afa52 100644
+--- a/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoCameraController.java
++++ b/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoCameraController.java
+@@ -166,6 +166,14 @@ final class RoundVideoCameraController {
+     private final RoundVideoDiagnostics diagnostics;
+     private final Callback callback;
+     private final Rect zoomCropRect = new Rect();
++    private final java.util.concurrent.atomic.AtomicReference<RoundVideoCameraController> inu_self =
++            new java.util.concurrent.atomic.AtomicReference<>(this);
++    private final CameraCaptureSession.StateCallback inu_sessionCallbackProxy =
++            new InuSessionCallback(inu_self, false);
++    private final CameraCaptureSession.StateCallback inu_warmSessionCallbackProxy =
++            new InuSessionCallback(inu_self, true);
++    private final CameraCaptureSession.CaptureCallback inu_captureCallbackProxy =
++            new InuCaptureCallback(inu_self);
+ 
+     private HandlerThread cameraThread;
+     private Handler cameraHandler;
+@@ -575,7 +583,7 @@ final class RoundVideoCameraController {
+                         false,
+                         false
+                 );
+-                session.setRepeatingRequest(warmRepeatingBuilder.build(), captureCallback, cameraHandler);
++                session.setRepeatingRequest(warmRepeatingBuilder.build(), inu_captureCallbackProxy, cameraHandler);
+             } catch (CameraAccessException | IllegalArgumentException | IllegalStateException e) {
+                 diagnostics.log("standby torch request failed: " + e.getMessage());
+             }
+@@ -627,8 +635,11 @@ final class RoundVideoCameraController {
+         HandlerThread thread = cameraThread;
+         cameraHandler = null;
+         cameraThread = null;
+-        if (handler == null || thread == null) return;
+-        handler.post(() -> {
++        if (handler == null || thread == null) {
++            inu_self.set(null);
++            return;
++        }
++        if (!handler.post(() -> {
+             cancelCommonStartWait();
+             if (recorder != null) {
+                 long stopPresentationTimeUs = recorder.requestStop();
+@@ -648,9 +659,12 @@ final class RoundVideoCameraController {
+                         + unsettledOpenRequests);
+                 quitWhenOpensSettle = thread;
+             } else {
++                inu_self.set(null);
+                 thread.quitSafely();
+             }
+-        });
++        })) {
++            inu_self.set(null);
++        }
+     }
+ 
+     /**
+@@ -660,7 +674,7 @@ final class RoundVideoCameraController {
+      */
+     @SuppressLint("MissingPermission")
+     private void openCameraTracked(@NonNull String id, boolean warm) throws CameraAccessException {
+-        OpenRequest request = new OpenRequest(warm ? warmDeviceCallback : deviceCallback, warm);
++        OpenRequest request = new OpenRequest(inu_self, warm);
+         if (warm) {
+             warmOpenRequest = request;
+         } else {
+@@ -669,7 +683,7 @@ final class RoundVideoCameraController {
+         try {
+             cameraManager.openCamera(id, request, cameraHandler);
+         } catch (CameraAccessException | RuntimeException e) {
+-            request.settle();
++            request.settle(this);
+             if (warm ? warmOpenRequest == request : mainOpenRequest == request) {
+                 if (warm) warmOpenRequest = null; else mainOpenRequest = null;
+             }
+@@ -677,8 +691,18 @@ final class RoundVideoCameraController {
+         }
+     }
+ 
+-    private final class OpenRequest extends CameraDevice.StateCallback {
+-        private final CameraDevice.StateCallback delegate;
++    private boolean inu_isCurrentOpen(@NonNull OpenRequest request, boolean warm) {
++        return !released && (warm ? warmOpenRequest : mainOpenRequest) == request;
++    }
++
++    private void inu_detachOpen(@NonNull OpenRequest request, boolean warm) {
++        if (warm ? warmOpenRequest == request : mainOpenRequest == request) {
++            if (warm) warmOpenRequest = null; else mainOpenRequest = null;
++        }
++    }
++
++    private static final class OpenRequest extends CameraDevice.StateCallback {
++        private final java.util.concurrent.atomic.AtomicReference<RoundVideoCameraController> ref;
+         private final boolean warm;
+         private boolean settled;
+         /** The delegate received the opened device and owns it from then on. */
+@@ -686,84 +710,158 @@ final class RoundVideoCameraController {
+         /** Any callback reached the delegate, so it also expects the device's onClosed. */
+         private boolean delivered;
+ 
+-        OpenRequest(@NonNull CameraDevice.StateCallback delegate, boolean warm) {
+-            this.delegate = delegate;
++        OpenRequest(@NonNull java.util.concurrent.atomic.AtomicReference<RoundVideoCameraController> ref, boolean warm) {
++            this.ref = ref;
+             this.warm = warm;
+-            unsettledOpenRequests++;
++            RoundVideoCameraController c = ref.get();
++            if (c != null) {
++                c.unsettledOpenRequests++;
++            }
+         }
+ 
+-        void settle() {
++        void settle(@NonNull RoundVideoCameraController c) {
+             if (settled) return;
+             settled = true;
+-            unsettledOpenRequests--;
+-            HandlerThread thread = quitWhenOpensSettle;
+-            if (unsettledOpenRequests <= 0 && thread != null) {
+-                quitWhenOpensSettle = null;
+-                diagnostics.log("camera open results settled after release; quitting thread");
++            c.unsettledOpenRequests--;
++            HandlerThread thread = c.quitWhenOpensSettle;
++            if (c.unsettledOpenRequests <= 0 && thread != null) {
++                c.quitWhenOpensSettle = null;
++                c.diagnostics.log("camera open results settled after release; quitting thread");
++                c.inu_self.set(null);
+                 thread.quitSafely();
+             }
+         }
+ 
+-        private boolean isCurrent() {
+-            return !released && (warm ? warmOpenRequest : mainOpenRequest) == this;
+-        }
+-
+-        private void detach() {
+-            if (warm ? warmOpenRequest == this : mainOpenRequest == this) {
+-                if (warm) warmOpenRequest = null; else mainOpenRequest = null;
+-            }
+-        }
+-
+         @Override
+         public void onOpened(@NonNull CameraDevice device) {
+-            boolean current = isCurrent();
+-            detach();
+-            settle();
++            RoundVideoCameraController c = ref.get();
++            if (c == null) {
++                device.close();
++                return;
++            }
++            boolean current = c.inu_isCurrentOpen(this, warm);
++            c.inu_detachOpen(this, warm);
++            settle(c);
+             if (!current) {
+-                diagnostics.log("stale camera open closed: id=" + device.getId()
+-                        + ", warm=" + warm + ", released=" + released);
++                c.diagnostics.log("stale camera open closed: id=" + device.getId()
++                        + ", warm=" + warm + ", released=" + c.released);
+                 device.close();
+                 return;
+             }
+             adopted = true;
+             delivered = true;
+-            ownedDevices.add(device);
+-            delegate.onOpened(device);
++            c.ownedDevices.add(device);
++            (warm ? c.warmDeviceCallback : c.deviceCallback).onOpened(device);
+         }
+ 
+         @Override
+         public void onDisconnected(@NonNull CameraDevice device) {
+-            boolean current = isCurrent();
+-            settle();
+-            if (released || !adopted && !current) {
++            RoundVideoCameraController c = ref.get();
++            if (c == null) {
++                device.close();
++                return;
++            }
++            boolean current = c.inu_isCurrentOpen(this, warm);
++            settle(c);
++            if (c.released || !adopted && !current) {
+                 device.close();
+                 return;
+             }
+-            detach();
++            c.inu_detachOpen(this, warm);
+             delivered = true;
+-            delegate.onDisconnected(device);
++            (warm ? c.warmDeviceCallback : c.deviceCallback).onDisconnected(device);
+         }
+ 
+         @Override
+         public void onError(@NonNull CameraDevice device, int error) {
+-            boolean current = isCurrent();
+-            settle();
+-            if (released || !adopted && !current) {
+-                diagnostics.log("stale camera error ignored: id=" + device.getId()
++            RoundVideoCameraController c = ref.get();
++            if (c == null) {
++                device.close();
++                return;
++            }
++            boolean current = c.inu_isCurrentOpen(this, warm);
++            settle(c);
++            if (c.released || !adopted && !current) {
++                c.diagnostics.log("stale camera error ignored: id=" + device.getId()
+                         + ", error=" + cameraErrorName(error) + ", warm=" + warm);
+                 device.close();
+                 return;
+             }
+-            detach();
++            c.inu_detachOpen(this, warm);
+             delivered = true;
+-            delegate.onError(device, error);
++            (warm ? c.warmDeviceCallback : c.deviceCallback).onError(device, error);
+         }
+ 
+         @Override
+         public void onClosed(@NonNull CameraDevice device) {
+-            // A device that failed before opening is still closed by the delegate and tracked in
+-            // closingDevices until this callback, so it is forwarded after any delivery.
+-            if (delivered && !released) delegate.onClosed(device);
++            RoundVideoCameraController c = ref.get();
++            if (c != null && delivered && !c.released) {
++                (warm ? c.warmDeviceCallback : c.deviceCallback).onClosed(device);
++            }
++        }
++    }
++
++    private static final class InuSessionCallback extends CameraCaptureSession.StateCallback {
++        private final java.util.concurrent.atomic.AtomicReference<RoundVideoCameraController> ref;
++        private final boolean warm;
++
++        InuSessionCallback(@NonNull java.util.concurrent.atomic.AtomicReference<RoundVideoCameraController> ref, boolean warm) {
++            this.ref = ref;
++            this.warm = warm;
++        }
++
++        @Override
++        public void onConfigured(@NonNull CameraCaptureSession session) {
++            RoundVideoCameraController c = ref.get();
++            if (c == null) {
++                try {
++                    session.close();
++                } catch (Throwable ignore) {
++                }
++                return;
++            }
++            (warm ? c.warmSessionCallback : c.sessionCallback).onConfigured(session);
++        }
++
++        @Override
++        public void onConfigureFailed(@NonNull CameraCaptureSession session) {
++            RoundVideoCameraController c = ref.get();
++            if (c == null) {
++                try {
++                    session.close();
++                } catch (Throwable ignore) {
++                }
++                return;
++            }
++            (warm ? c.warmSessionCallback : c.sessionCallback).onConfigureFailed(session);
++        }
++
++        @Override
++        public void onClosed(@NonNull CameraCaptureSession session) {
++            RoundVideoCameraController c = ref.get();
++            if (c != null) {
++                (warm ? c.warmSessionCallback : c.sessionCallback).onClosed(session);
++            }
++        }
++    }
++
++    private static final class InuCaptureCallback extends CameraCaptureSession.CaptureCallback {
++        private final java.util.concurrent.atomic.AtomicReference<RoundVideoCameraController> ref;
++
++        InuCaptureCallback(@NonNull java.util.concurrent.atomic.AtomicReference<RoundVideoCameraController> ref) {
++            this.ref = ref;
++        }
++
++        @Override
++        public void onCaptureCompleted(
++                @NonNull CameraCaptureSession session,
++                @NonNull CaptureRequest request,
++                @NonNull TotalCaptureResult result
++        ) {
++            RoundVideoCameraController c = ref.get();
++            if (c != null) {
++                c.captureCallback.onCaptureCompleted(session, request, result);
++            }
+         }
+     }
+ 
+@@ -1132,7 +1230,7 @@ final class RoundVideoCameraController {
+             );
+             captureSession.setRepeatingRequest(
+                     repeatingBuilder.build(),
+-                    captureCallback,
++                    inu_captureCallbackProxy,
+                     cameraHandler
+             );
+             if (warmCameraSelection != null) {
+@@ -1145,7 +1243,7 @@ final class RoundVideoCameraController {
+                 );
+                 warmCaptureSession.setRepeatingRequest(
+                         warmRepeatingBuilder.build(),
+-                        captureCallback,
++                        inu_captureCallbackProxy,
+                         cameraHandler
+                 );
+             }
+@@ -1555,12 +1653,12 @@ final class RoundVideoCameraController {
+                     + ", input=" + recordingSize + ", fpsRange=" + activeFpsRange);
+             activeDevice.createCaptureSession(
+                     Arrays.asList(recordingSurface),
+-                    sessionCallback,
++                    inu_sessionCallbackProxy,
+                     cameraHandler
+             );
+             standbyDevice.createCaptureSession(
+                     Arrays.asList(secondaryRecordingSurface),
+-                    warmSessionCallback,
++                    inu_warmSessionCallbackProxy,
+                     cameraHandler
+             );
+         } catch (CameraAccessException | IllegalArgumentException e) {
+@@ -1592,7 +1690,7 @@ final class RoundVideoCameraController {
+                         );
+                         session.setRepeatingRequest(
+                                 warmRepeatingBuilder.build(),
+-                                captureCallback,
++                                inu_captureCallbackProxy,
+                                 cameraHandler
+                         );
+                         warmDualSessionConfigured = true;
+@@ -1667,7 +1765,7 @@ final class RoundVideoCameraController {
+                     + ", fpsRange=" + activeFpsRange);
+             device.createCaptureSession(
+                     Arrays.asList(recordingSurface),
+-                    sessionCallback,
++                    inu_sessionCallbackProxy,
+                     cameraHandler
+             );
+         } catch (CameraAccessException | IllegalArgumentException e) {
+@@ -1968,7 +2066,7 @@ final class RoundVideoCameraController {
+         CaptureRequest.Builder builder = repeatingBuilder;
+         if (session == null || builder == null) return;
+         CaptureRequest request = builder.build();
+-        session.setRepeatingRequest(request, captureCallback, cameraHandler);
++        session.setRepeatingRequest(request, inu_captureCallbackProxy, cameraHandler);
+     }
+ 
+     private final CameraCaptureSession.CaptureCallback captureCallback =
