@@ -220,27 +220,32 @@ index c0927dc08b..6cf6ece4b7 100644
          }
          public boolean isAttachedToWindow() {
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/camera/CameraController.java b/TMessagesProj/src/main/java/org/telegram/messenger/camera/CameraController.java
-index 1adb865f80..4ed2b08746 100644
+index 1adb865f80..4e83afc2b2 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/camera/CameraController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/camera/CameraController.java
-@@ -65,6 +65,7 @@ public class CameraController implements MediaRecorder.OnInfoListener {
+@@ -65,6 +65,10 @@ public class CameraController implements MediaRecorder.OnInfoListener {
  
      private ArrayList<Runnable> onFinishCameraInitRunnables = new ArrayList<>();
      ICameraView recordingCurrentCameraView;
 +    private final java.util.concurrent.atomic.AtomicInteger inu_recordingToken = new java.util.concurrent.atomic.AtomicInteger();
++    private int inu_viewRecordingToken;
++    private VideoTakeCallback inu_viewCallback;
++    private boolean inu_viewStarted;
  
      public interface ICameraView {
          void stopRecording();
-@@ -647,11 +648,16 @@ public class CameraController implements MediaRecorder.OnInfoListener {
+@@ -647,11 +651,17 @@ public class CameraController implements MediaRecorder.OnInfoListener {
              return;
          }
          if (cameraView != null) {
 +            final int token = inu_recordingToken.incrementAndGet();
 +            final String filePath = path.getAbsolutePath();
++            inu_viewRecordingToken = token;
              recordingCurrentCameraView = cameraView;
-             onVideoTakeCallback = callback;
+-            onVideoTakeCallback = callback;
 -            recordedFile = path.getAbsolutePath();
-+            recordedFile = filePath;
++            inu_viewCallback = callback;
++            inu_viewStarted = false;
              threadPool.execute(() -> {
                  try {
 +                    if (inu_recordingToken.get() != token) {
@@ -249,7 +254,7 @@ index 1adb865f80..4ed2b08746 100644
                      if (sessionObject instanceof CameraSession) {
                          CameraSession session = (CameraSession) sessionObject;
                          final CameraInfo info = session.cameraInfo;
-@@ -668,7 +674,14 @@ public class CameraController implements MediaRecorder.OnInfoListener {
+@@ -668,12 +678,27 @@ public class CameraController implements MediaRecorder.OnInfoListener {
                          }
                      }
                      AndroidUtilities.runOnUIThread(() -> {
@@ -257,19 +262,38 @@ index 1adb865f80..4ed2b08746 100644
 +                        if (inu_recordingToken.get() != token || recordingCurrentCameraView != cameraView) {
 +                            return;
 +                        }
-+                        cameraView.startRecording(path, () -> {
-+                            if (inu_recordingToken.get() == token && onVideoTakeCallback != null) {
-+                                inu_finishRecordingVideo(createThumbnail, token, filePath);
++                        if (!cameraView.startRecording(path, () -> {
++                            if (inu_recordingToken.get() == token && inu_viewRecordingToken == token) {
++                                inu_finishRecordingVideo(createThumbnail, token, true, filePath);
 +                            }
-+                        });
++                        })) {
++                            inu_clearViewRecording(token);
++                            return;
++                        }
++                        if (inu_recordingToken.get() != token) {
++                            return;
++                        }
++                        inu_viewStarted = true;
                          if (onVideoStartRecord != null) {
                              onVideoStartRecord.run();
                          }
-@@ -682,11 +695,15 @@ public class CameraController implements MediaRecorder.OnInfoListener {
+                     });
+                 } catch (Exception e) {
++                    AndroidUtilities.runOnUIThread(() -> inu_clearViewRecording(token));
+                     FileLog.e(e);
+                 }
+             });
+@@ -682,11 +707,21 @@ public class CameraController implements MediaRecorder.OnInfoListener {
          }
  
          if (sessionObject instanceof CameraSession) {
 +            final int token = inu_recordingToken.incrementAndGet();
++            if (inu_viewRecordingToken != 0) {
++                inu_viewRecordingToken = 0;
++                inu_viewCallback = null;
++                recordingCurrentCameraView = null;
++                inu_viewStarted = false;
++            }
              CameraSession session = (CameraSession) sessionObject;
              final CameraInfo info = session.cameraInfo;
              final Camera camera = info.camera;
@@ -281,14 +305,26 @@ index 1adb865f80..4ed2b08746 100644
                      if (camera != null) {
                          try {
                              Camera.Parameters params = camera.getParameters();
-@@ -748,11 +765,15 @@ public class CameraController implements MediaRecorder.OnInfoListener {
+@@ -747,12 +782,27 @@ public class CameraController implements MediaRecorder.OnInfoListener {
+         }
      }
  
-     private void finishRecordingVideo(boolean createThumbnail) {
-+        inu_finishRecordingVideo(createThumbnail, inu_recordingToken.get(), recordedFile);
++    private void inu_clearViewRecording(int token) {
++        if (token == 0 || inu_viewRecordingToken != token) {
++            return;
++        }
++        inu_recordingToken.compareAndSet(token, token + 1);
++        inu_viewRecordingToken = 0;
++        inu_viewCallback = null;
++        recordingCurrentCameraView = null;
++        inu_viewStarted = false;
 +    }
 +
-+    private void inu_finishRecordingVideo(boolean createThumbnail, final int token, final String filePath) {
+     private void finishRecordingVideo(boolean createThumbnail) {
++        inu_finishRecordingVideo(createThumbnail, inu_recordingToken.get(), false, recordedFile);
++    }
++
++    private void inu_finishRecordingVideo(boolean createThumbnail, final int token, final boolean isView, final String filePath) {
          MediaMetadataRetriever mediaMetadataRetriever = null;
          long duration = 0;
          try {
@@ -298,7 +334,7 @@ index 1adb865f80..4ed2b08746 100644
              String d = mediaMetadataRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
              if (d != null) {
                  duration = Long.parseLong(d);
-@@ -768,10 +789,13 @@ public class CameraController implements MediaRecorder.OnInfoListener {
+@@ -768,10 +818,13 @@ public class CameraController implements MediaRecorder.OnInfoListener {
                  FileLog.e(e);
              }
          }
@@ -313,7 +349,7 @@ index 1adb865f80..4ed2b08746 100644
              if (mirrorRecorderVideo) {
                  Bitmap b = Bitmap.createBitmap(bitmap.getWidth(), bitmap.getHeight(), Bitmap.Config.ARGB_8888);
                  Canvas canvas = new Canvas(b);
-@@ -802,17 +826,22 @@ public class CameraController implements MediaRecorder.OnInfoListener {
+@@ -802,17 +855,32 @@ public class CameraController implements MediaRecorder.OnInfoListener {
          final long durationFinal = duration;
          final Bitmap bitmapFinal = bitmap;
          AndroidUtilities.runOnUIThread(() -> {
@@ -324,7 +360,20 @@ index 1adb865f80..4ed2b08746 100644
 -                    if (bitmapFinal != null) {
 -                        ImageLoader.getInstance().putImageToCache(new BitmapDrawable(bitmapFinal), Utilities.MD5(path), false);
 -                    }
-+            if (inu_recordingToken.get() != token || onVideoTakeCallback == null) {
++            if (inu_recordingToken.get() != token) {
++                if (bitmapFinal != null) {
++                    bitmapFinal.recycle();
+                 }
+-                onVideoTakeCallback.onFinishVideoRecording(path, durationFinal);
++                return;
++            }
++            VideoTakeCallback cb = isView ? inu_viewCallback : onVideoTakeCallback;
++            if (isView) {
++                inu_clearViewRecording(token);
++            } else {
+                 onVideoTakeCallback = null;
+             }
++            if (cb == null) {
 +                if (bitmapFinal != null) {
 +                    bitmapFinal.recycle();
 +                }
@@ -335,26 +384,34 @@ index 1adb865f80..4ed2b08746 100644
 +                path = cacheFile.getAbsolutePath();
 +                if (bitmapFinal != null) {
 +                    ImageLoader.getInstance().putImageToCache(new BitmapDrawable(bitmapFinal), Utilities.MD5(path), false);
-                 }
--                onVideoTakeCallback.onFinishVideoRecording(path, durationFinal);
--                onVideoTakeCallback = null;
-             }
-+            VideoTakeCallback cb = onVideoTakeCallback;
-+            onVideoTakeCallback = null;
++                }
++            }
 +            cb.onFinishVideoRecording(path, durationFinal);
          });
      }
  
-@@ -837,10 +866,17 @@ public class CameraController implements MediaRecorder.OnInfoListener {
+@@ -836,11 +904,28 @@ public class CameraController implements MediaRecorder.OnInfoListener {
+     }
  
      public void stopVideoRecording(final Object sessionObject, final boolean abandon, final boolean createThumbnail) {
-         if (recordingCurrentCameraView != null) {
++        if (inu_viewRecordingToken != 0 && recordingCurrentCameraView == null) {
 +            if (abandon) {
-+                inu_recordingToken.incrementAndGet();
-+                onVideoTakeCallback = null;
++                inu_clearViewRecording(inu_viewRecordingToken);
 +            }
-             recordingCurrentCameraView.stopRecording();
++            return;
++        }
+         if (recordingCurrentCameraView != null) {
+-            recordingCurrentCameraView.stopRecording();
++            ICameraView view = recordingCurrentCameraView;
++            boolean started = inu_viewStarted;
++            int token = inu_viewRecordingToken;
              recordingCurrentCameraView = null;
++            if (abandon || !started) {
++                inu_clearViewRecording(token);
++            }
++            if (started) {
++                view.stopRecording();
++            }
              return;
          }
 +        if (abandon) {
@@ -363,6 +420,94 @@ index 1adb865f80..4ed2b08746 100644
          threadPool.execute(() -> {
              try {
                  if (recorder != null) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/camera/CameraView.java b/TMessagesProj/src/main/java/org/telegram/messenger/camera/CameraView.java
+index 95da2189cc..b45470ad4f 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/camera/CameraView.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/camera/CameraView.java
+@@ -166,14 +166,20 @@ public class CameraView extends FrameLayout implements TextureView.SurfaceTextur
+     Runnable onRecordingFinishRunnable;
+ 
+     public boolean startRecording(File path, Runnable onFinished) {
++        CameraGLThread thread = cameraThread;
++        if (thread == null || !thread.startRecording(path, onFinished)) {
++            return false;
++        }
+         cameraSessionRecording = cameraSession[0];
+-        cameraThread.startRecording(path);
+         onRecordingFinishRunnable = onFinished;
+         return true;
+     }
+ 
+     public void stopRecording() {
+-        cameraThread.stopRecording();
++        CameraGLThread thread = cameraThread;
++        if (thread != null) {
++            thread.stopRecording();
++        }
+     }
+ 
+     ValueAnimator flipAnimator;
+@@ -2019,8 +2025,9 @@ public class CameraView extends FrameLayout implements TextureView.SurfaceTextur
+                     if (!initied) {
+                         return;
+                     }
+-                    recordFile = (File) inputMessage.obj;
+-                    videoEncoder = new VideoRecorder();
++                    android.util.Pair<?, ?> request = (android.util.Pair<?, ?>) inputMessage.obj;
++                    recordFile = (File) request.first;
++                    videoEncoder = new VideoRecorder((Runnable) request.second);
+                     recording = true;
+                     videoEncoder.startRecording(recordFile,  EGL14.eglGetCurrentContext());
+                     break;
+@@ -2223,13 +2230,9 @@ public class CameraView extends FrameLayout implements TextureView.SurfaceTextur
+             }
+         }
+ 
+-        public boolean startRecording(File path) {
++        public boolean startRecording(File path, Runnable onFinished) {
+             Handler handler = getHandler();
+-            if (handler != null) {
+-                sendMessage(handler.obtainMessage(DO_START_RECORDING, path), 0);
+-                return false;
+-            }
+-            return true;
++            return handler != null && initied && handler.sendMessage(handler.obtainMessage(DO_START_RECORDING, android.util.Pair.create(path, onFinished)));
+         }
+ 
+         public void stopRecording() {
+@@ -2352,6 +2355,11 @@ public class CameraView extends FrameLayout implements TextureView.SurfaceTextur
+     }
+ 
+     private class VideoRecorder implements Runnable {
++        private final Runnable inu_finished;
++
++        VideoRecorder(Runnable finished) {
++            inu_finished = finished;
++        }
+ 
+         private static final String VIDEO_MIME_TYPE = "video/hevc";
+         private static final String AUDIO_MIME_TYPE = "audio/mp4a-latm";
+@@ -2969,13 +2977,19 @@ public class CameraView extends FrameLayout implements TextureView.SurfaceTextur
+             handler.exit();
+ 
+             AndroidUtilities.runOnUIThread(() -> {
++                if (onRecordingFinishRunnable != inu_finished) {
++                    return;
++                }
++                onRecordingFinishRunnable = null;
+                 if (cameraSession[0] != null) {
+                     cameraSession[0].stopVideoRecording();
+                 }
+                 if (cameraSession[1] != null) {
+                     cameraSession[1].stopVideoRecording();
+                 }
+-                onRecordingFinishRunnable.run();
++                if (inu_finished != null) {
++                    inu_finished.run();
++                }
+             });
+         }
+ 
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/voip/VoIPService.java b/TMessagesProj/src/main/java/org/telegram/messenger/voip/VoIPService.java
 index 8110eaeffa..dd6f6d3bf7 100755
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/voip/VoIPService.java
@@ -471,7 +616,7 @@ index 8110eaeffa..dd6f6d3bf7 100755
  
  	private void callFailed() {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/BaseFragment.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/BaseFragment.java
-index fd7c36a510..d74b4fe56e 100644
+index fd7c36a510..ce75bb6319 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/BaseFragment.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/BaseFragment.java
 @@ -1073,21 +1073,26 @@ public abstract class BaseFragment {
@@ -482,17 +627,19 @@ index fd7c36a510..d74b4fe56e 100644
          try {
              visibleDialog = dialog;
              visibleDialog.setCanceledOnTouchOutside(true);
-             visibleDialog.setOnDismissListener(dialog1 -> {
-+                boolean current = desu.inugram.helpers.DialogDismissHelper.finish(dialog1, inu_dismissToken);
+-            visibleDialog.setOnDismissListener(dialog1 -> {
++            visibleDialog.setOnDismissListener(desu.inugram.helpers.DialogDismissHelper.wrap(inu_dismissToken, dialog1 -> {
                  if (onDismissListener != null) {
                      onDismissListener.onDismiss(dialog1);
                  }
                  onDialogDismiss((Dialog) dialog1);
 -                if (dialog1 == visibleDialog) {
++            }, (dialog1, current) -> {
 +                if (current && dialog1 == visibleDialog && !desu.inugram.helpers.DialogDismissHelper.isActive(dialog1)) {
                      visibleDialog = null;
                  }
-             });
+-            });
++            }));
              visibleDialog.show();
              return visibleDialog;
          } catch (Exception e) {
@@ -743,7 +890,7 @@ index 52e982afb0..f64f74f995 100644
  
          wrappedRunnable.put(runnable, wrapper);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/Premium/PremiumPreviewBottomSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/Premium/PremiumPreviewBottomSheet.java
-index e3ca13a751..89fb58911c 100644
+index e3ca13a751..07511284df 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/Premium/PremiumPreviewBottomSheet.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/Premium/PremiumPreviewBottomSheet.java
 @@ -206,6 +206,8 @@ public class PremiumPreviewBottomSheet extends BottomSheetWithRecyclerListView i
@@ -759,15 +906,16 @@ index e3ca13a751..89fb58911c 100644
              iconTextureView.setDialogVisible(true);
          }
          starParticlesView.setPaused(true);
+-        dialog.setOnDismissListener(dialog1 -> {
 +        final Object inu_dismissToken = desu.inugram.helpers.DialogDismissHelper.begin(dialog);
 +        inu_activeDialogToken = inu_dismissToken;
-         dialog.setOnDismissListener(dialog1 -> {
-+            boolean current = desu.inugram.helpers.DialogDismissHelper.finish(dialog1, inu_dismissToken);
++        dialog.setOnDismissListener(desu.inugram.helpers.DialogDismissHelper.wrap(inu_dismissToken, dialog1 -> {
              if (onDismissListener != null) {
                  onDismissListener.onDismiss(dialog1);
              }
 -            if (iconTextureView != null) {
 -                iconTextureView.setDialogVisible(false);
++        }, (dialog1, current) -> {
 +            if (current && inu_activeDialogToken == inu_dismissToken && !desu.inugram.helpers.DialogDismissHelper.isActive(dialog1)) {
 +                inu_activeDialogToken = null;
 +                if (iconTextureView != null) {
@@ -776,8 +924,9 @@ index e3ca13a751..89fb58911c 100644
 +                starParticlesView.setPaused(false);
              }
 -            starParticlesView.setPaused(false);
-         });
+-        });
 -        dialog.show();
++        }));
 +        try {
 +            dialog.show();
 +        } catch (Throwable e) {
@@ -928,27 +1077,31 @@ index 905af7384d..6a2a4ae7b6 100644
          delegate = null;
          SuggestClearDatabaseBottomSheet.dismissDialog();
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stories/StoryViewer.java b/TMessagesProj/src/main/java/org/telegram/ui/Stories/StoryViewer.java
-index b112f45c15..b39697fcc1 100644
+index b112f45c15..58e8a949da 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Stories/StoryViewer.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Stories/StoryViewer.java
-@@ -1911,13 +1911,15 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
+@@ -1911,23 +1911,27 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
  
      @Override
      public boolean inu_showDialog(Dialog dialog, Dialog.OnDismissListener onDismissListener) {
 +        final Object inu_dismissToken = desu.inugram.helpers.DialogDismissHelper.begin(dialog);
          try {
              currentDialog = dialog;
-             dialog.setOnDismissListener(dialog1 -> {
-+                boolean current = desu.inugram.helpers.DialogDismissHelper.finish(dialog1, inu_dismissToken);
+-            dialog.setOnDismissListener(dialog1 -> {
++            dialog.setOnDismissListener(desu.inugram.helpers.DialogDismissHelper.wrap(inu_dismissToken, dialog1 -> {
                  if (onDismissListener != null) {
                      onDismissListener.onDismiss(dialog1);
                  }
 -                if (dialog1 == currentDialog) {
++            }, (dialog1, current) -> {
 +                if (current && dialog1 == currentDialog && !desu.inugram.helpers.DialogDismissHelper.isActive(dialog1)) {
                      currentDialog = null;
                      updatePlayingMode();
                  }
-@@ -1927,7 +1929,9 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
+-            });
++            }));
+             dialog.show();
+             updatePlayingMode();
              return true;
          } catch (Throwable e) {
              FileLog.e(e);
