@@ -136,7 +136,13 @@ pub fn version(root: &Path) -> Result<bool> {
     } else {
         "release"
     };
-    let short = variable("GITHUB_SHA").chars().take(7).collect::<String>();
+    let sha = variable("COMMIT_ID");
+    let sha = if sha.is_empty() {
+        variable("GITHUB_SHA")
+    } else {
+        sha
+    };
+    let short = sha.chars().take(7).collect::<String>();
     let date = today()?;
 
     // entiny: INU_DAY_STATE is "YYYYMMDD:N", the number of builds shipped today
@@ -180,6 +186,7 @@ pub fn version(root: &Path) -> Result<bool> {
     let code = date.parse::<u64>()? * 100 + counter * 10;
     let infix = if track == "beta" { "-beta" } else { "" };
     let apk = |abi: &str| format!("entinygram{infix}-{abi}-{base}-{code}.apk");
+    let telegram_apk = |abi: &str| format!("entinygram-telegram{infix}-{abi}-{base}-{code}.apk");
     let fields = [
         ("app-ver-name", base.clone()),
         ("app-ver-code", app_code),
@@ -196,6 +203,8 @@ pub fn version(root: &Path) -> Result<bool> {
         ),
         ("apk-arm64", apk("arm64")),
         ("apk-arm7", apk("armeabi-v7a")),
+        ("apk-telegram-arm64", telegram_apk("arm64")),
+        ("apk-telegram-arm7", telegram_apk("armeabi-v7a")),
         ("tag", format!("v{base}-{track}.{number}")),
     ];
     let out = fields

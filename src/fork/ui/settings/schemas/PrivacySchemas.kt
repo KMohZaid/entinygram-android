@@ -11,6 +11,7 @@ import desu.inugram.helpers.security.RecentsPrivacyHelper
 import desu.inugram.helpers.security.SystemAccountHelper
 import desu.inugram.ui.settings.*
 import desu.inugram.ui.spoof.DeviceSpoofSettingsActivity
+import org.telegram.messenger.BuildConfig
 import org.telegram.messenger.FlagSecureReason
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.NotificationCenter
@@ -91,6 +92,7 @@ internal object PrivacySchemas {
             )
             toggle(
                 InuConfig.APP_NAME_TELEGRAM, R.string.InuAppNameTelegram, R.string.InuAppNameTelegramInfo,
+                visible = { !BuildConfig.INU_TELEGRAM_PACKAGE },
                 onChange = { page, _ ->
                     LauncherNameHelper.applyName()
                     page.rebuildAll()

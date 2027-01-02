@@ -7,7 +7,8 @@ import org.telegram.messenger.ContactsController
 import org.telegram.messenger.UserConfig
 
 object SystemAccountHelper {
-    private const val ACCOUNT_TYPE = "ua.entaytion.entinygram"
+    @JvmStatic
+    fun accountType(): String = ApplicationLoader.applicationContext.packageName
 
     @JvmStatic
     fun isHidden(): Boolean = InuConfig.HIDE_SYSTEM_ACCOUNT.value
@@ -22,7 +23,7 @@ object SystemAccountHelper {
         if (!isHidden()) return false
         try {
             val am = AccountManager.get(ApplicationLoader.applicationContext)
-            for (account in am.getAccountsByType(ACCOUNT_TYPE)) {
+            for (account in am.getAccountsByType(accountType())) {
                 try {
                     am.removeAccount(account, null, null)
                 } catch (_: Exception) {

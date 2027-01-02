@@ -28,6 +28,7 @@ const SKIP_DIRS: &[&str] = &[
 
 const SYNC_PATHS: &[&str] = &[
     "src",
+    "worktree/TMessagesProj/config",
     "worktree/TMessagesProj/src",
     "worktree/TMessagesProj_App/src",
     "worktree/TMessagesProj_AppTests/tlscheme",
@@ -52,6 +53,7 @@ struct Options<'a> {
     host_build: Option<&'a str>,
     abi: &'a str,
     beta: bool,
+    telegram_pkg: bool,
     committed: bool,
     no_check: bool,
 }
@@ -62,6 +64,7 @@ fn parse_args(args: &[String]) -> Result<Options<'_>> {
         host_build: None,
         abi: "arm64-v8a",
         beta: false,
+        telegram_pkg: false,
         committed: false,
         no_check: false,
     };
@@ -79,11 +82,12 @@ fn parse_args(args: &[String]) -> Result<Options<'_>> {
             }
             "--abi" => opts.abi = args.next().ok_or("--abi requires a value")?,
             "--beta" => opts.beta = true,
+            "--telegram-pkg" => opts.telegram_pkg = true,
             "--committed" => opts.committed = true,
             "--no-check" => opts.no_check = true,
             other => {
                 return Err(format!(
-                    "unknown build-apk option: {other}\nusage: cargo entiny build-apk [--version-code <YYYYMMDDN0>] [--host-build <40-hex>] [--abi <arm64-v8a|armeabi-v7a>] [--beta] [--committed] [--no-check]"
+                    "unknown build-apk option: {other}\nusage: cargo entiny build-apk [--version-code <YYYYMMDDN0>] [--host-build <40-hex>] [--abi <arm64-v8a|armeabi-v7a>] [--beta] [--telegram-pkg] [--committed] [--no-check]"
                 )
                 .into());
             }
@@ -438,8 +442,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<bool> {
     prepare_stage(root, &stage, opts.committed)?;
 
     let track = if opts.beta { "beta" } else { "release" };
+    let pkg_label = if opts.telegram_pkg { " telegram-pkg" } else { "" };
     step(&format!(
-        "Building external-engine {track} APK ({}, versionCode={version_code}, hostBuild={})",
+        "Building external-engine {track}{pkg_label} APK ({}, versionCode={version_code}, hostBuild={})",
         opts.abi,
         &host_build[..10]
     ));
@@ -457,6 +462,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<bool> {
             "--no-daemon",
             ":TMessagesProj_App:assembleRelease",
             "-Pinu.external.engines=true",
+            &format!("-Pinu.telegramPkg={}", opts.telegram_pkg),
             &format!("-Pinu.engine.hostBuild={host_build}"),
             &format!("-Pinu.engine.publicKey={public_key}"),
             "--console=plain",
@@ -481,7 +487,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<bool> {
     } else {
         opts.abi
     };
-    let out_name = format!("entinygram-{track}-{arch}-{base_ver}-{version_code}-{short_sha}.apk");
+    let pkg = if opts.telegram_pkg { "-telegram" } else { "" };
+    let out_name = format!("entinygram{pkg}-{track}-{arch}-{base_ver}-{version_code}-{short_sha}.apk");
     let out_apk = root.join("out").join(&out_name);
     fs::copy(&built_apk, &out_apk)?;
     let size_mb = fs::metadata(&out_apk)?.len() as f64 / (1024.0 * 1024.0);

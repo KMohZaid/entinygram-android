@@ -3,6 +3,7 @@ package desu.inugram.helpers
 import android.os.Build
 import desu.inugram.helpers.theme.MonetHelper
 import desu.inugram.ui.appicons.AppIcons
+import org.telegram.messenger.BuildConfig
 import org.telegram.messenger.R
 import org.telegram.ui.LaunchActivity
 import org.telegram.ui.LauncherIconController.LauncherIcon
@@ -14,7 +15,8 @@ object SplashThemeHelper {
         val mode = MonetHelper.getThemeMode()
         val icon = AppIcons.current()
         // entiny: monet recolors only our own dish icons; every other launcher icon keeps its own splash
-        val theme = if (mode != MonetHelper.ThemeMode.DISABLED && (icon == LauncherIcon.DEFAULT || icon == LauncherIcon.OLD)) {
+        val isDishDefault = icon == LauncherIcon.DEFAULT && !BuildConfig.INU_TELEGRAM_PACKAGE
+        val theme = if (mode != MonetHelper.ThemeMode.DISABLED && (isDishDefault || icon == LauncherIcon.OLD)) {
             monetTheme(mode, icon == LauncherIcon.OLD)
         } else {
             iconTheme(icon)
@@ -26,7 +28,7 @@ object SplashThemeHelper {
     }
 
     private fun iconTheme(icon: LauncherIcon): Int = when (icon) {
-        LauncherIcon.DEFAULT -> R.style.Theme_TMessages_Start
+        LauncherIcon.DEFAULT -> if (BuildConfig.INU_TELEGRAM_PACKAGE) R.style.InuSplashStock else R.style.Theme_TMessages_Start
         LauncherIcon.OLD -> R.style.Theme_TMessages_Start_Old
         LauncherIcon.INU_TRIBUTE -> R.style.Theme_TMessages_Start_Tribute
         LauncherIcon.STOCK, LauncherIcon.DISGUISE -> R.style.InuSplashStock

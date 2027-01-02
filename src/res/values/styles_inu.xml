@@ -5,4 +5,5 @@
     <style name="Theme.TMessages.Start.Monet" parent="Theme.TMessages.Start">
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/inu_splash_monet</item>
     </style>
+    <style name="InuSplashStock" parent="Theme.TMessages.Start" />
 </resources>

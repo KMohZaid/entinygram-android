@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import desu.inugram.InuConfig
 import org.telegram.messenger.ApplicationLoader
+import org.telegram.messenger.BuildConfig
 import org.telegram.ui.LauncherIconController.LauncherIcon
 
 object LauncherNameHelper {
@@ -18,7 +19,7 @@ object LauncherNameHelper {
     // entiny: the disguise alias is already named Telegram and has no second variant
     private fun hasNamed(icon: LauncherIcon) = icon != LauncherIcon.DISGUISE
 
-    private fun wantsNamed(icon: LauncherIcon) = InuConfig.APP_NAME_TELEGRAM.value && hasNamed(icon)
+    private fun wantsNamed(icon: LauncherIcon) = !BuildConfig.INU_TELEGRAM_PACKAGE && InuConfig.APP_NAME_TELEGRAM.value && hasNamed(icon)
 
     private fun isOn(ctx: Context, icon: LauncherIcon, named: Boolean): Boolean {
         val state = ctx.packageManager.getComponentEnabledSetting(component(ctx, icon, named))

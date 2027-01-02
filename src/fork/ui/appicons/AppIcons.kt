@@ -4,6 +4,7 @@ package desu.inugram.ui.appicons
 
 import desu.inugram.helpers.security.ParanoiaHelper
 import org.telegram.messenger.AndroidUtilities
+import org.telegram.messenger.BuildConfig
 import org.telegram.messenger.FileLog
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.MessagesController
@@ -80,6 +81,7 @@ object AppIcons {
     )
 
     fun description(icon: LauncherIcon): CharSequence? {
+        if (icon == LauncherIcon.DEFAULT && BuildConfig.INU_TELEGRAM_PACKAGE) return null
         val text = LocaleController.getString(descriptions[icon] ?: return null)
         val author = authors[icon] ?: return text
         return text + " · " + LocaleController.formatString(R.string.InuAppIconBy, author)
@@ -88,8 +90,9 @@ object AppIcons {
     fun available(account: Int): List<LauncherIcon> {
         val icons = ArrayList(LauncherIcon.values().asList())
         ParanoiaHelper.filterLauncherIcons(icons)
-        if (LauncherIcon.DISGUISE !in icons) {
-            icons.add(icons.indexOf(LauncherIcon.STOCK) + 1, LauncherIcon.DISGUISE)
+        if (!BuildConfig.INU_TELEGRAM_PACKAGE && LauncherIcon.DISGUISE !in icons) {
+            val stockIdx = icons.indexOf(LauncherIcon.STOCK)
+            if (stockIdx >= 0) icons.add(stockIdx + 1, LauncherIcon.DISGUISE)
         }
         if (MessagesController.getInstance(account).premiumFeaturesBlocked()) {
             icons.removeAll { it.premium }

@@ -3,6 +3,7 @@ package desu.inugram.helpers.security
 import desu.inugram.helpers.InuPrefs
 import android.app.Activity
 import androidx.core.content.edit
+import org.telegram.messenger.BuildConfig
 import org.telegram.messenger.DialogObject
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.UserConfig
@@ -218,6 +219,7 @@ object ParanoiaHelper {
             }
         } else {
             icons.remove(LauncherIcon.DISGUISE)
+            if (BuildConfig.INU_TELEGRAM_PACKAGE) icons.remove(LauncherIcon.STOCK)
         }
     }
 

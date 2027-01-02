@@ -465,22 +465,28 @@ pub fn rich_apks(files: &[String]) -> Vec<Apk> {
 }
 
 fn variant(file: &str) -> String {
-    static VARIANT: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"-(plugins-)?(arm64|armeabi-v7a)-").unwrap());
+    static VARIANT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"-(telegram-)?(?:(?:beta|release)-)?(plugins-)?(arm64|armeabi-v7a)-").unwrap()
+    });
     let Some(found) = VARIANT.captures(file) else {
         return file.to_owned();
     };
-    let arch = if &found[2] == "arm64" {
+    let arch = if &found[3] == "arm64" {
         "arm64"
     } else {
         "arm7"
     };
-    let plugins = if found.get(1).is_some() {
+    let plugins = if found.get(2).is_some() {
         " · plugins"
     } else {
         ""
     };
-    format!("{arch}{plugins}")
+    let pkg = if found.get(1).is_some() {
+        " · telegram pkg"
+    } else {
+        ""
+    };
+    format!("{arch}{plugins}{pkg}")
 }
 
 fn escape(text: &str) -> String {
@@ -701,6 +707,7 @@ pub fn github_release(info: &Info, notes: &Sections) -> Result<String> {
         "| `plugins-armeabi-v7a` | 32-bit | 8.0+ | Includes plugin engine |",
         "| `arm64` | 64-bit | 7.0+ | Lightweight, no plugins |",
         "| `armeabi-v7a` | 32-bit | 7.0+ | Lightweight, no plugins |",
+        "| `telegram-arm64` / `telegram-armeabi-v7a` | 64-bit / 32-bit | 6.0+ | Official `org.telegram.messenger` package & icon (when attached; conflicts with official Telegram) |",
         "",
         "</details>",
     ]

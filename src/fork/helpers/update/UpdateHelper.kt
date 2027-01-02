@@ -38,6 +38,11 @@ object UpdateHelper {
         true to Regex("^entinygram(?:-beta)?-plugins-(arm64|armeabi-v7a)-(.+)-(\\d+)\\.apk$"),
     )
 
+    private val telegramApkNames = mapOf(
+        false to Regex("^entinygram-telegram(?:-beta)?-(arm64|armeabi-v7a)-(.+)-(\\d+)\\.apk$"),
+        true to Regex("^entinygram-telegram(?:-beta)?-plugins-(arm64|armeabi-v7a)-(.+)-(\\d+)\\.apk$"),
+    )
+
     private val deviceAbi: String by lazy {
         if ("arm64-v8a" in Build.SUPPORTED_64_BIT_ABIS) "arm64" else "armeabi-v7a"
     }
@@ -433,7 +438,7 @@ object UpdateHelper {
                     return@runOnUIThread
                 }
                 val messages = resp.messages.filter { it.rich_message != null || it.media is TLRPC.TL_messageMediaDocument }
-                // entiny: in multi-APK albums only one file holds the caption; fetch sibling files (-3..3) so pluginless/plugins both match
+                // entiny: in multi-APK albums only one file holds the caption; fetch sibling files (-9..9) so every variant matches
                 val albumHeads = messages.filter { it.grouped_id != 0L && extractApkInfo(it, plugins, abi) == null }
                 if (albumHeads.isEmpty() || peerId >= 0L) {
                     done(messages)
@@ -441,7 +446,7 @@ object UpdateHelper {
                 }
                 val siblingIds = ArrayList<Int>()
                 for (head in albumHeads) {
-                    for (delta in -3..3) {
+                    for (delta in -9..9) {
                         if (delta != 0 && head.id + delta > 0) siblingIds.add(head.id + delta)
                     }
                 }
@@ -768,7 +773,7 @@ object UpdateHelper {
         plugins: Boolean = !BuildConfig.INU_PLUGINLESS && !BuildConfig.INU_EXTERNAL_ENGINES,
         abi: String = deviceAbi,
     ): ApkInfo? {
-        val apkName = apkNames.getValue(plugins)
+        val apkName = (if (BuildConfig.INU_TELEGRAM_PACKAGE) telegramApkNames else apkNames).getValue(plugins)
         fun match(doc: TLRPC.Document): ApkInfo? {
             val filename = FileLoader.getDocumentFileName(doc) ?: return null
             val result = apkName.matchEntire(filename) ?: return null

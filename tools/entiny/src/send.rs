@@ -67,23 +67,28 @@ fn read_json(out: &Path, name: &str) -> Result<Value> {
 
 fn apk_files(out: &Path, build: &Value) -> Result<Vec<String>> {
     fn file(value: &Value) -> Option<&str> {
-        value["file"].as_str()
+        value["file"].as_str().filter(|name| !name.is_empty())
     }
     // entiny: display order, the plugin builds go first
-    let files = [
+    let mut files = [
         file(&build["pluginsApk"]),
         file(&build["pluginsArm7Apk"]),
-        file(&build["apkFiles"][0]),
-        file(&build["apkFiles"][1]),
     ]
     .into_iter()
     .flatten()
     .collect::<Vec<_>>();
+    if let Some(entries) = build["apkFiles"].as_array() {
+        for entry in entries {
+            let name = file(entry).ok_or("build-info.json contains an empty apk file entry")?;
+            if !files.contains(&name) {
+                files.push(name);
+            }
+        }
+    }
     if files.is_empty() {
         return Err("build-info.json lists no apk".into());
     }
-    let listed = build["apkFiles"].as_array().into_iter().flatten();
-    for name in listed.filter_map(file).chain(files.iter().copied()) {
+    for name in &files {
         if !out.join(name).is_file() {
             return Err(format!("missing apk {name}").into());
         }

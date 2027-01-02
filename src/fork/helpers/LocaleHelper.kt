@@ -5,6 +5,7 @@ import android.content.res.Resources
 import androidx.annotation.PluralsRes
 import desu.inugram.InuConfig
 import org.telegram.messenger.ApplicationLoader
+import org.telegram.messenger.BuildConfig
 import org.telegram.messenger.LocaleController
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -76,10 +77,11 @@ object LocaleHelper {
     }
 
     private fun disguiseName(key: String?): String? {
-        if (!ParanoiaHelper.isDisguised() && !InuConfig.APP_NAME_TELEGRAM.value) return null
+        val disguised = ParanoiaHelper.isDisguised() || InuConfig.APP_NAME_TELEGRAM.value
+        if (!disguised && !BuildConfig.INU_TELEGRAM_PACKAGE) return null
         return when (key) {
-            "AppName" -> "Telegram"
-            "AppNameBeta" -> "Telegram Beta"
+            "AppName" -> if (disguised) "Telegram" else null
+            "AppNameBeta" -> if (disguised) "Telegram Beta" else null
             "AppUpdate" -> "Update Telegram"
             "AppUpdateBeta" -> "Update Telegram Beta"
             "Page1Title" -> "Telegram"

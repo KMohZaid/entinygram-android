@@ -28,15 +28,22 @@ on:
         required: false
         default: false
         type: boolean
+      build_telegram_pkg:
+        description: 'Also build an APK using the official Telegram package name (org.telegram.messenger), name and stock icon'
+        required: false
+        default: false
+        type: boolean
+      ref:
+        description: 'Branch, tag, or full 40-char commit SHA to build from (defaults to the workflow branch)'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
-  group: build-apk-${{ github.ref }}
+  group: build-apk-${{ (inputs.ref == '' || inputs.ref == github.ref || inputs.ref == github.ref_name) && github.ref || inputs.ref }}
   cancel-in-progress: true
 
 permissions: {}
-
-env:
-  ARTIFACT_NAME: entinygram-${{ github.sha }}
 
 # ─────────────────────────────────────────────────────────────────────────────
 jobs:
@@ -48,19 +55,59 @@ jobs:
     name: Prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
+      sha: ${{ steps.target.outputs.sha }}
+      artifact-name: ${{ steps.target.outputs.artifact-name }}
+      is-default-branch: ${{ steps.target.outputs.is-default-branch }}
 
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 1
+
+      - name: Resolve target ref
+        id: target
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+          WORKFLOW_REF_NAME: ${{ github.ref_name }}
+          WORKFLOW_REF_TYPE: ${{ github.ref_type }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          requested=$(printf '%s' "$REQUESTED_REF" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+          requested="${requested#refs/heads/}"
+          if [ -z "$requested" ]; then
+            target_label="$WORKFLOW_REF_NAME"
+            is_default=$([ "$WORKFLOW_REF_TYPE" = "branch" ] && [ "$WORKFLOW_REF_NAME" = "$DEFAULT_BRANCH" ] && echo true || echo false)
+          else
+            target_label="$requested"
+            is_default=$([ "$requested" = "$DEFAULT_BRANCH" ] && echo true || echo false)
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "artifact-name=entinygram-$sha" >> "$GITHUB_OUTPUT"
+          echo "is-default-branch=$is_default" >> "$GITHUB_OUTPUT"
+          echo "Target ref: $target_label -> $sha (default branch: $is_default)"
+
       - name: Compute build matrix
         id: matrix
         env:
           # Boolean input quirk: `== 'true'` never matches a real boolean, so accept both shapes.
           BUILD_ARM7: ${{ inputs.build_arm7 == true || inputs.build_arm7 == 'true' }}
+          BUILD_TELEGRAM_PKG: ${{ inputs.build_telegram_pkg == true || inputs.build_telegram_pkg == 'true' }}
         run: |
-          legs=$(jq -cn '[{name:"arm64",abi:"arm64-v8a",apk:"apk-arm64"}]')
+          legs=$(jq -cn '[{name:"arm64",abi:"arm64-v8a",apk:"apk-arm64",telegram_pkg:"false"}]')
           if [ "$BUILD_ARM7" = 'true' ]; then
-            legs=$(jq -c '. + [{name:"arm7",abi:"armeabi-v7a",apk:"apk-arm7"}]' <<< "$legs")
+            legs=$(jq -c '. + [{name:"arm7",abi:"armeabi-v7a",apk:"apk-arm7",telegram_pkg:"false"}]' <<< "$legs")
+          fi
+          if [ "$BUILD_TELEGRAM_PKG" = 'true' ]; then
+            legs=$(jq -c '. + [{name:"arm64-telegram",abi:"arm64-v8a",apk:"apk-telegram-arm64",telegram_pkg:"true"}]' <<< "$legs")
+            if [ "$BUILD_ARM7" = 'true' ]; then
+              legs=$(jq -c '. + [{name:"arm7-telegram",abi:"armeabi-v7a",apk:"apk-telegram-arm7",telegram_pkg:"true"}]' <<< "$legs")
+            fi
           fi
           echo "matrix={\"include\":$legs}" >> "$GITHUB_OUTPUT"
           printf '%s\n' "$legs"
@@ -71,6 +118,8 @@ jobs:
     needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
@@ -97,6 +146,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
 
       - name: Configure git identity
@@ -113,14 +163,14 @@ jobs:
         uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2
         with:
           append-timestamp: true
-          key: ${{ runner.os }}-ndk-27.2-${{ matrix.name }}-release
+          key: ${{ runner.os }}-ndk-27.2-${{ matrix.abi }}-release
           restore-keys: |
-            ${{ runner.os }}-ndk-27.2-${{ matrix.name }}-release
+            ${{ runner.os }}-ndk-27.2-${{ matrix.abi }}-release
             ${{ runner.os }}-ndk-27.2-
             ${{ runner.os }}-
           max-size: 5G
           verbose: 2
-          save: true
+          save: ${{ matrix.telegram_pkg != 'true' }}
 
 
       - name: Cache project tools
@@ -177,10 +227,23 @@ jobs:
       - name: Compute build info
         id: info
         env:
+          COMMIT_ID: ${{ needs.prepare.outputs.sha }}
           INU_DAY_STATE: ${{ vars.INU_DAY_STATE || '' }}
           INU_TRACK_STATE: ${{ vars.INU_TRACK_STATE || '' }}
           PRERELEASE: ${{ (inputs.prerelease == true || inputs.prerelease == 'true') && 'true' || 'false' }}
-        run: cargo entiny release-version
+          APK_KEY: ${{ matrix.apk }}
+          TELEGRAM_PKG: ${{ matrix.telegram_pkg }}
+        run: |
+          cargo entiny release-version
+          apk_name=$(jq -r --arg k "$APK_KEY" '.[$k] // empty' out/version.json)
+          if [ -z "$apk_name" ]; then
+            echo "::error::Target ref does not support $APK_KEY (missing from out/version.json)"
+            exit 1
+          fi
+          if [ "$TELEGRAM_PKG" = 'true' ] && ! grep -q 'inu\.telegramPkg' worktree/build.gradle; then
+            echo "::error::Target ref does not support build_telegram_pkg (missing inu.telegramPkg in worktree/build.gradle)"
+            exit 1
+          fi
 
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
         with:
@@ -221,7 +284,7 @@ jobs:
       - name: Build ${{ matrix.name }}
         working-directory: worktree
         env:
-          COMMIT_ID: ${{ github.sha }}
+          COMMIT_ID: ${{ needs.prepare.outputs.sha }}
           INU_BUILD: ${{ steps.info.outputs.ver-code }}
           INU_BUILD_TYPE: ${{ (inputs.prerelease == true || inputs.prerelease == 'true') && 'beta' || 'release' }}
           ABI_FILTERS: ${{ matrix.abi }}
@@ -232,7 +295,8 @@ jobs:
           # Pre-release and stable builds both compile the release buildType.
           ENGINE_PUBLIC_KEY=$(cat ../src/engine/public-key.spki)
           ./gradlew --no-daemon :TMessagesProj_App:assembleRelease \
-            -Pinu.external.engines=true -Pinu.engine.hostBuild="$COMMIT_ID" \
+            -Pinu.external.engines=true -Pinu.telegramPkg=${{ matrix.telegram_pkg }} \
+            -Pinu.engine.hostBuild="$COMMIT_ID" \
             -Pinu.engine.publicKey="$ENGINE_PUBLIC_KEY"
           cargo run --locked --manifest-path ../engine/Cargo.toml -- bridge check-host-apk TMessagesProj_App/build/outputs/apk/release/app.apk
           mkdir -p "$GITHUB_WORKSPACE/out"
@@ -244,7 +308,7 @@ jobs:
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ${{ env.ARTIFACT_NAME }}-unsigned-${{ matrix.name }}
+          name: ${{ needs.prepare.outputs.artifact-name }}-unsigned-${{ matrix.name }}
           path: out/*.apk
           if-no-files-found: error
           retention-days: 1
@@ -255,7 +319,7 @@ jobs:
         if: ${{ matrix.name == 'arm64' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ${{ env.ARTIFACT_NAME }}-version
+          name: ${{ needs.prepare.outputs.artifact-name }}-version
           path: out/version.json
           if-no-files-found: error
           retention-days: 1
@@ -263,7 +327,7 @@ jobs:
   # ── 3. SIGN ─────────────────────────────────────────────────────────────────
   sign:
     name: Sign
-    needs: build
+    needs: [prepare, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: signing
@@ -285,7 +349,7 @@ jobs:
 
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          pattern: ${{ env.ARTIFACT_NAME }}-unsigned-*
+          pattern: ${{ needs.prepare.outputs.artifact-name }}-unsigned-*
           path: out
           merge-multiple: true
 
@@ -304,13 +368,14 @@ jobs:
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_PASSWORD:      ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS:         ${{ secrets.KEY_ALIAS }}
         run: |
           apksigner=$ANDROID_HOME/build-tools/35.0.0/apksigner
           for apk in out/*.apk; do
             "$apksigner" sign \
               --ks "$RUNNER_TEMP/release.keystore" \
               --ks-type PKCS12 \
-              --ks-key-alias mrtv \
+              --ks-key-alias "${KEY_ALIAS:-mrtv}" \
               --ks-pass "pass:$KEYSTORE_PASSWORD" \
               --key-pass "pass:$KEY_PASSWORD" \
               --v1-signing-enabled true \
@@ -331,7 +396,7 @@ jobs:
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ${{ env.ARTIFACT_NAME }}
+          name: ${{ needs.prepare.outputs.artifact-name }}
           path: out/*
           if-no-files-found: error
           retention-days: 30
@@ -339,9 +404,11 @@ jobs:
   # ── 4. METADATA ─────────────────────────────────────────────────────────────
   meta:
     name: Release metadata
-    needs: build
+    needs: [prepare, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
     outputs:
       tag:         ${{ steps.info.outputs.tag }}
       day-counter: ${{ steps.info.outputs.day-counter }}
@@ -351,6 +418,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
 
 
@@ -368,7 +436,7 @@ jobs:
 
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: ${{ env.ARTIFACT_NAME }}-version
+          name: ${{ needs.prepare.outputs.artifact-name }}-version
           path: out
 
       - name: Read version info
@@ -379,14 +447,29 @@ jobs:
         env:
           # Boolean input quirk: `== 'true'` never matches a real boolean, so accept both shapes.
           LAST_UPLOADED_SHA: ${{ (inputs.prerelease == true || inputs.prerelease == 'true') && vars.LAST_BUILD_SHA || vars.LAST_RELEASE_SHA }}
+          BUILD_SHA: ${{ needs.prepare.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+          BUILD_ARM7: ${{ inputs.build_arm7 == true || inputs.build_arm7 == 'true' }}
+          BUILD_TELEGRAM_PKG: ${{ inputs.build_telegram_pkg == true || inputs.build_telegram_pkg == 'true' }}
         run: |
           mkdir -p out
-          apk='${{ steps.info.outputs.apk-arm64 }}'
-          build_arm7='${{ inputs.build_arm7 == true || inputs.build_arm7 == 'true' }}'
-          if [ "$build_arm7" = 'true' ]; then
-            apk_files_json=$(jq -cn --arg a "$apk" --arg b '${{ steps.info.outputs.apk-arm7 }}' '[{file:$a},{file:$b}]')
-          else
-            apk_files_json=$(jq -cn --arg f "$apk" '[{file:$f}]')
+          read_ver() {
+            val=$(jq -r --arg k "$1" '.[$k] // empty' out/version.json)
+            if [ -z "$val" ]; then
+              echo "::error::Missing $1 in out/version.json"
+              exit 1
+            fi
+            printf '%s' "$val"
+          }
+          apk_files_json=$(jq -cn --arg a "$(read_ver apk-arm64)" '[{file:$a}]')
+          if [ "$BUILD_ARM7" = 'true' ]; then
+            apk_files_json=$(jq -c --arg f "$(read_ver apk-arm7)" '. + [{file:$f}]' <<< "$apk_files_json")
+          fi
+          if [ "$BUILD_TELEGRAM_PKG" = 'true' ]; then
+            apk_files_json=$(jq -c --arg f "$(read_ver apk-telegram-arm64)" '. + [{file:$f}]' <<< "$apk_files_json")
+            if [ "$BUILD_ARM7" = 'true' ]; then
+              apk_files_json=$(jq -c --arg f "$(read_ver apk-telegram-arm7)" '. + [{file:$f}]' <<< "$apk_files_json")
+            fi
           fi
 
           base="$LAST_UPLOADED_SHA"
@@ -397,20 +480,20 @@ jobs:
           if [ -z "$base" ]; then
             base=$(gh release list --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || echo "")
           fi
-          commits_json=$(cargo entiny release-commits "$base" "$GITHUB_SHA")
+          commits_json=$(cargo entiny release-commits "$base" "$BUILD_SHA")
 
           jq -n \
-            --arg     verName      '${{ steps.info.outputs.ver-name }}'      \
-            --argjson verCode      '${{ steps.info.outputs.ver-code }}'      \
-            --argjson appVerCode   '${{ steps.info.outputs.app-ver-code }}'  \
-            --arg     buildDate    '${{ steps.info.outputs.date }}'          \
-            --arg     base         '${{ steps.info.outputs.app-ver-name }}'  \
-            --arg     label        '${{ steps.info.outputs.label }}'         \
-            --arg     track        '${{ steps.info.outputs.track }}'         \
-            --argjson apkFiles     "$apk_files_json"                        \
-            --arg     commitSha    "$GITHUB_SHA"                            \
-            --argjson commits      "$commits_json"                          \
-            --arg     repo         "$GITHUB_REPOSITORY"                     \
+            --arg     verName      "$(read_ver ver-name)"       \
+            --argjson verCode      "$(read_ver ver-code)"       \
+            --argjson appVerCode   "$(read_ver app-ver-code)"   \
+            --arg     buildDate    "$(read_ver date)"           \
+            --arg     base         "$(read_ver app-ver-name)"   \
+            --arg     label        "$(read_ver label)"          \
+            --arg     track        "$(read_ver track)"          \
+            --argjson apkFiles     "$apk_files_json"            \
+            --arg     commitSha    "$BUILD_SHA"                 \
+            --argjson commits      "$commits_json"              \
+            --arg     repo         "$GITHUB_REPOSITORY"         \
             '{verName:$verName,verCode:$verCode,appVerCode:$appVerCode,buildDate:$buildDate,base:$base,label:$label,track:$track,apkFiles:$apkFiles,commitSha:$commitSha,commits:$commits,repo:$repo}' \
             > out/build-info.json
 
@@ -422,7 +505,7 @@ jobs:
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ${{ env.ARTIFACT_NAME }}-meta
+          name: ${{ needs.prepare.outputs.artifact-name }}-meta
           path: out/*
           if-no-files-found: error
           retention-days: 1
@@ -430,7 +513,7 @@ jobs:
   # ── 5. UPLOAD ───────────────────────────────────────────────────────────────
   upload:
     name: Upload
-    needs: [sign, meta]
+    needs: [prepare, sign, meta]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -438,6 +521,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
 
 
       - name: Cache project tools
@@ -454,18 +539,19 @@ jobs:
 
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: ${{ env.ARTIFACT_NAME }}
+          name: ${{ needs.prepare.outputs.artifact-name }}
           path: out
 
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: ${{ env.ARTIFACT_NAME }}-meta
+          name: ${{ needs.prepare.outputs.artifact-name }}-meta
           path: out
 
       - name: Create GitHub release
         if: ${{ inputs.prerelease != true && inputs.prerelease != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD_SHA: ${{ needs.prepare.outputs.sha }}
         run: |
           tag='${{ needs.meta.outputs.tag }}'
 
@@ -482,9 +568,9 @@ jobs:
           title=$(jq -r 'if (.base // "") != "" and (.label // "") != "" then "entinyGram \(.base) · \(.label)" else empty end' out/build-info.json)
           title="${title:-$tag}"
 
-          # out/*.apk is arm64 alone, or arm64 + arm7 when build_arm7 was on.
+          # out/*.apk holds every built variant (arm64, optional arm7, optional telegram pkg).
           gh release create "$tag" \
-            --target "$GITHUB_SHA" \
+            --target "$BUILD_SHA" \
             --title  "$title" \
             --notes-file release_body.md \
             out/*.apk || \
@@ -507,6 +593,7 @@ jobs:
           GH_TOKEN:              ${{ github.token }}
           LAST_BUILD_SHA:        ${{ vars.LAST_BUILD_SHA }}
           INPUT_MODE:            ${{ inputs.mode }}
+          BUILD_SHA:             ${{ needs.prepare.outputs.sha }}
         run: |
           # Tags for the compare link. The release step is skipped for pre-releases,
           # so use the commit SHA as the diff endpoint (the tag never exists on GitHub).
@@ -516,7 +603,7 @@ jobs:
             if [ -z "$PREV_RELEASE_TAG" ]; then
               export PREV_RELEASE_TAG=$(gh release list --exclude-pre-releases --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || echo "")
             fi
-            export RELEASE_TAG="$GITHUB_SHA"
+            export RELEASE_TAG="$BUILD_SHA"
           fi
           # CI channel always. Main channel only for stable release+tg.
           if [ "$INPUT_MODE" = 'release+tg' ] && [ "$PRE_RELEASE" != 'true' ]; then
@@ -537,13 +624,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.INU_VARS_TOKEN }}
           PRE_RELEASE: ${{ inputs.prerelease }}
+          BUILD_SHA: ${{ needs.prepare.outputs.sha }}
+          IS_DEFAULT_BRANCH: ${{ needs.prepare.outputs.is-default-branch }}
         run: |
           next_day_counter=$((${{ needs.meta.outputs.day-counter }} + 1))
           gh variable set INU_DAY_STATE --body "${{ needs.meta.outputs.date }}:$next_day_counter"
-          gh variable set INU_TRACK_STATE --body "${{ needs.meta.outputs.track-state }}"
-          head_sha=$(git rev-parse HEAD)
-          # LAST_BUILD_SHA moves on every build; LAST_RELEASE_SHA only on stable.
-          gh variable set LAST_BUILD_SHA --body "$head_sha"
-          if [ "$PRE_RELEASE" != 'true' ]; then
-            gh variable set LAST_RELEASE_SHA --body "$head_sha"
+          if [ "$IS_DEFAULT_BRANCH" = 'true' ]; then
+            gh variable set INU_TRACK_STATE --body "${{ needs.meta.outputs.track-state }}"
+            # LAST_BUILD_SHA moves on every default-branch build; LAST_RELEASE_SHA only on stable.
+            gh variable set LAST_BUILD_SHA --body "$BUILD_SHA"
+            if [ "$PRE_RELEASE" != 'true' ]; then
+              gh variable set LAST_RELEASE_SHA --body "$BUILD_SHA"
+            fi
           fi

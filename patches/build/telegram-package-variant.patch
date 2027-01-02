@@ -1,0 +1,396 @@
+diff --git a/TMessagesProj/build.gradle b/TMessagesProj/build.gradle
+index c7393e40ac..f3cacfd81a 100644
+--- a/TMessagesProj/build.gradle
++++ b/TMessagesProj/build.gradle
+@@ -286,6 +286,7 @@ android {
+     defaultConfig {
+         buildConfigField "boolean", "INU_PLUGINLESS", rootProject.ext.inuPluginless.toString()
+         buildConfigField "boolean", "INU_EXTERNAL_ENGINES", externalEngines.toString()
++        buildConfigField "boolean", "INU_TELEGRAM_PACKAGE", rootProject.ext.inuTelegramPkg.toString()
+         def inuEngineHostBuild = providers.gradleProperty('inu.engine.hostBuild').getOrElse('')
+         def inuEnginePublicKey = providers.gradleProperty('inu.engine.publicKey').getOrElse('')
+         if (!(inuEngineHostBuild ==~ /([0-9a-f]{40})?/) || !(inuEnginePublicKey ==~ /[A-Za-z0-9+\/=]{0,224}/)) {
+diff --git a/TMessagesProj/config/debug/AndroidManifest_SDK23.xml b/TMessagesProj/config/debug/AndroidManifest_SDK23.xml
+index a87d0e1f79..1c2093ef6a 100644
+--- a/TMessagesProj/config/debug/AndroidManifest_SDK23.xml
++++ b/TMessagesProj/config/debug/AndroidManifest_SDK23.xml
+@@ -27,10 +27,10 @@
+ 
+ 
+     <application
+-        android:icon="@mipmap/ic_launcher"
+-        android:roundIcon="@mipmap/ic_launcher_round"
++        android:icon="${inuAppIcon}"
++        android:roundIcon="${inuAppRoundIcon}"
+         android:label="@string/AppNameBeta"
+-        android:theme="@style/Theme.TMessages.Start"
++        android:theme="${inuStartTheme}"
+         android:hardwareAccelerated="true"
+         android:largeHeap="true"
+         android:supportsRtl="false"
+diff --git a/TMessagesProj/config/release/AndroidManifest_SDK23.xml b/TMessagesProj/config/release/AndroidManifest_SDK23.xml
+index c4cf2c6f36..6657ca5caa 100644
+--- a/TMessagesProj/config/release/AndroidManifest_SDK23.xml
++++ b/TMessagesProj/config/release/AndroidManifest_SDK23.xml
+@@ -28,10 +28,10 @@
+     <permission android:name="${applicationId}.permission.MAPS_RECEIVE" android:protectionLevel="signature"/>
+ 
+     <application
+-        android:icon="@mipmap/ic_launcher"
+-        android:roundIcon="@mipmap/ic_launcher_round"
++        android:icon="${inuAppIcon}"
++        android:roundIcon="${inuAppRoundIcon}"
+         android:label="@string/AppName"
+-        android:theme="@style/Theme.TMessages.Start"
++        android:theme="${inuStartTheme}"
+         android:hardwareAccelerated="true"
+         android:largeHeap="true"
+         android:supportsRtl="false"
+diff --git a/TMessagesProj/src/main/AndroidManifest.xml b/TMessagesProj/src/main/AndroidManifest.xml
+index ae83284e3b..5b6b88b83f 100644
+--- a/TMessagesProj/src/main/AndroidManifest.xml
++++ b/TMessagesProj/src/main/AndroidManifest.xml
+@@ -107,7 +107,7 @@
+         android:backupAgent=".BackupAgent"
+         android:hardwareAccelerated="true"
+         android:largeHeap="true"
+-        android:theme="@style/Theme.TMessages.Start"
++        android:theme="${inuStartTheme}"
+         android:manageSpaceActivity="org.telegram.ui.ExternalActionActivity"
+         android:supportsRtl="false"
+         android:requestLegacyExternalStorage="true"
+@@ -131,7 +131,7 @@
+             android:enabled="true"
+             android:name="org.telegram.messenger.DefaultIcon"
+             android:targetActivity="org.telegram.ui.LaunchActivity"
+-            android:theme="@style/Theme.TMessages.Start"
++            android:theme="${inuStartTheme}"
+             android:exported="true">
+ 
+             <intent-filter>
+@@ -197,7 +197,7 @@
+             android:name="org.telegram.messenger.DefaultIconNamed"
+             android:label="@string/InuDisguiseName"
+             android:targetActivity="org.telegram.ui.LaunchActivity"
+-            android:theme="@style/Theme.TMessages.Start"
++            android:theme="${inuStartTheme}"
+             android:exported="true">
+ 
+             <intent-filter>
+@@ -1094,7 +1094,7 @@
+ 
+         <activity
+             android:name="org.telegram.ui.LaunchActivity"
+-            android:theme="@style/Theme.TMessages.Start"
++            android:theme="${inuStartTheme}"
+             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|uiMode|smallestScreenSize|screenLayout"
+             android:supportsPictureInPicture="true"
+             android:hardwareAccelerated="true"
+@@ -1153,25 +1153,25 @@
+                 <data android:host="www.keepassdx.com" android:scheme="http" />
+                 <data android:host="www.keepassdx.com" android:scheme="https" />
+             </intent-filter>
+-            <intent-filter android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:priority="1">
++            <intent-filter android:icon="${inuAppIcon}" android:roundIcon="${inuAppRoundIcon}" android:priority="1">
+                 <action android:name="android.intent.action.VIEW"/>
+                 <category android:name="android.intent.category.DEFAULT" />
+                 <category android:name="android.intent.category.BROWSABLE" />
+                 <data android:scheme="tonsite" />
+             </intent-filter>
+-            <intent-filter android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:priority="1">
++            <intent-filter android:icon="${inuAppIcon}" android:roundIcon="${inuAppRoundIcon}" android:priority="1">
+                 <action android:name="android.intent.action.VIEW" />
+                 <category android:name="android.intent.category.BROWSABLE" />
+                 <category android:name="android.intent.category.DEFAULT" />
+                 <data android:scheme="tg" />
+             </intent-filter>
+-            <intent-filter android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:priority="1">
++            <intent-filter android:icon="${inuAppIcon}" android:roundIcon="${inuAppRoundIcon}" android:priority="1">
+                 <action android:name="android.intent.action.VIEW" />
+                 <category android:name="android.intent.category.DEFAULT" />
+                 <category android:name="android.intent.category.BROWSABLE" />
+                 <data android:scheme="ton" android:host="transfer" android:pathPrefix="/" />
+             </intent-filter>
+-            <intent-filter android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:priority="1">
++            <intent-filter android:icon="${inuAppIcon}" android:roundIcon="${inuAppRoundIcon}" android:priority="1">
+                 <action android:name="android.intent.action.VIEW" />
+                 <category android:name="android.intent.category.DEFAULT" />
+                 <category android:name="android.intent.category.BROWSABLE" />
+@@ -1227,7 +1227,7 @@
+             android:stateNotNeeded="true"
+             android:theme="@style/Theme.TMessages.Transparent"
+             android:exported="true">
+-            <intent-filter android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:priority="1">
++            <intent-filter android:icon="${inuAppIcon}" android:roundIcon="${inuAppRoundIcon}" android:priority="1">
+                 <action android:name="android.intent.action.VIEW" />
+                 <category android:name="android.intent.category.BROWSABLE" />
+                 <category android:name="android.intent.category.DEFAULT" />
+@@ -1240,7 +1240,7 @@
+             android:hardwareAccelerated="true"
+             android:windowSoftInputMode="adjustPan"
+             android:exported="true">
+-            <intent-filter android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round">
++            <intent-filter android:icon="${inuAppIcon}" android:roundIcon="${inuAppRoundIcon}">
+                 <action android:name="org.telegram.passport.AUTHORIZE"/>
+                 <category android:name="android.intent.category.DEFAULT"/>
+             </intent-filter>
+@@ -1251,7 +1251,7 @@
+             android:hardwareAccelerated="true"
+             android:windowSoftInputMode="adjustPan"
+             android:exported="true">
+-            <intent-filter android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round">
++            <intent-filter android:icon="${inuAppIcon}" android:roundIcon="${inuAppRoundIcon}">
+                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/>
+             </intent-filter>
+         </activity>
+@@ -1261,7 +1261,7 @@
+             android:hardwareAccelerated="true"
+             android:windowSoftInputMode="adjustPan"
+             android:exported="true">
+-            <intent-filter android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round">
++            <intent-filter android:icon="${inuAppIcon}" android:roundIcon="${inuAppRoundIcon}">
+                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/>
+             </intent-filter>
+         </activity>
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/ContactsController.java b/TMessagesProj/src/main/java/org/telegram/messenger/ContactsController.java
+index 4c2089b11a..acfab938e9 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/ContactsController.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/ContactsController.java
+@@ -395,7 +395,7 @@ public class ContactsController extends BaseController {
+                 return;
+             }
+             try {
+-                Account[] accounts = am.getAccountsByType("ua.entaytion.entinygram");
++                Account[] accounts = am.getAccountsByType(desu.inugram.helpers.security.SystemAccountHelper.accountType());
+                 for (int a = 0; a < accounts.length; a++) {
+                     Account acc = accounts[a];
+                     boolean found = false;
+@@ -427,7 +427,7 @@ public class ContactsController extends BaseController {
+                 readContacts();
+                 if (systemAccount == null && !desu.inugram.helpers.security.SystemAccountHelper.isHidden(currentAccount)) {
+                     try {
+-                        systemAccount = new Account("" + getUserConfig().getClientUserId(), "ua.entaytion.entinygram");
++                        systemAccount = new Account("" + getUserConfig().getClientUserId(), desu.inugram.helpers.security.SystemAccountHelper.accountType());
+                         am.addAccountExplicitly(systemAccount, "", null);
+                     } catch (Exception ignore) {
+ 
+@@ -441,7 +441,7 @@ public class ContactsController extends BaseController {
+         try {
+             systemAccount = null;
+             AccountManager am = AccountManager.get(ApplicationLoader.applicationContext);
+-            Account[] accounts = am.getAccountsByType("ua.entaytion.entinygram");
++            Account[] accounts = am.getAccountsByType(desu.inugram.helpers.security.SystemAccountHelper.accountType());
+             for (int a = 0; a < accounts.length; a++) {
+                 Account acc = accounts[a];
+                 boolean found = false;
+@@ -517,7 +517,7 @@ public class ContactsController extends BaseController {
+                 AndroidUtilities.runOnUIThread(() -> {
+                     AccountManager am = AccountManager.get(ApplicationLoader.applicationContext);
+                     try {
+-                        Account[] accounts = am.getAccountsByType("ua.entaytion.entinygram");
++                        Account[] accounts = am.getAccountsByType(desu.inugram.helpers.security.SystemAccountHelper.accountType());
+                         systemAccount = null;
+                         for (int a = 0; a < accounts.length; a++) {
+                             Account acc = accounts[a];
+@@ -535,7 +535,7 @@ public class ContactsController extends BaseController {
+ 
+                     }
+                     try {
+-                        systemAccount = new Account("" + getUserConfig().getClientUserId(), "ua.entaytion.entinygram");
++                        systemAccount = new Account("" + getUserConfig().getClientUserId(), desu.inugram.helpers.security.SystemAccountHelper.accountType());
+                         if (desu.inugram.helpers.security.SystemAccountHelper.isHidden(currentAccount)) systemAccount = null; else am.addAccountExplicitly(systemAccount, "", null);
+                     } catch (Exception ignore) {
+ 
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/PushListenerController.java b/TMessagesProj/src/main/java/org/telegram/messenger/PushListenerController.java
+index a4752d4621..52ee1e553d 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/PushListenerController.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/PushListenerController.java
+@@ -1870,7 +1870,7 @@ public class PushListenerController {
+             if (hasServices == null) {
+                 try {
+                     int resultCode = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(ApplicationLoader.applicationContext);
+-                    hasServices = resultCode == ConnectionResult.SUCCESS;
++                    hasServices = resultCode == ConnectionResult.SUCCESS && (!BuildConfig.INU_TELEGRAM_PACKAGE || com.google.firebase.FirebaseOptions.fromResource(ApplicationLoader.applicationContext) != null);
+                 } catch (Exception e) {
+                     FileLog.e(e);
+                     hasServices = false;
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/LauncherIconController.java b/TMessagesProj/src/main/java/org/telegram/ui/LauncherIconController.java
+index caca3dbb9d..ff5f3ffa87 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/LauncherIconController.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/LauncherIconController.java
+@@ -29,7 +29,12 @@ public class LauncherIconController {
+     }
+ 
+     public enum LauncherIcon {
+-        DEFAULT("DefaultIcon", R.drawable.icon_background_inu, R.drawable.icon_foreground_inu, R.string.AppIconDefault),
++        DEFAULT(
++            "DefaultIcon",
++            org.telegram.messenger.BuildConfig.INU_TELEGRAM_PACKAGE ? R.drawable.icon_background_sa : R.drawable.icon_background_inu,
++            org.telegram.messenger.BuildConfig.INU_TELEGRAM_PACKAGE ? R.mipmap.icon_foreground_sa : R.drawable.icon_foreground_inu,
++            R.string.AppIconDefault
++        ),
+         OLD("OldIcon", R.drawable.icon_background_old_inu, R.drawable.icon_foreground_old_inu, R.string.InuAppIconOldEntinygram),
+         INU_TRIBUTE("InuTributeIcon", R.drawable.icon_bg_concept_inutribute, R.drawable.icon_foreground_blank, R.string.InuAppIconInuTribute, false, true),
+         RADAR("RadarIcon", R.drawable.icon_bg_concept_radar, R.drawable.icon_foreground_blank, R.string.InuAppIconRadar, false, true),
+diff --git a/TMessagesProj_App/build.gradle b/TMessagesProj_App/build.gradle
+index d9628ec87a..b3add09661 100644
+--- a/TMessagesProj_App/build.gradle
++++ b/TMessagesProj_App/build.gradle
+@@ -44,6 +44,9 @@ android {
+     ndkVersion "27.2.12479018"
+ 
+     defaultConfig.applicationId = "ua.entaytion.entinygram"
++    if (rootProject.ext.inuTelegramPkg) {
++        defaultConfig.applicationId = "org.telegram.messenger"
++    }
+ 
+     sourceSets.main.jniLibs.srcDirs = ['../TMessagesProj/jni/']
+ 
+@@ -141,6 +144,7 @@ android {
+     defaultConfig {
+         buildConfigField "boolean", "INU_PLUGINLESS", rootProject.ext.inuPluginless.toString()
+         buildConfigField "boolean", "INU_EXTERNAL_ENGINES", externalEngines.toString()
++        buildConfigField "boolean", "INU_TELEGRAM_PACKAGE", rootProject.ext.inuTelegramPkg.toString()
+         minSdk 23
+         targetSdk 37
+         versionName rootProject.ext.verName
+@@ -195,7 +199,22 @@ androidComponents {
+     }
+ }
+ 
+-apply plugin: 'com.google.gms.google-services'
++def gsFile = file('google-services.json')
++def gsMatchesAppId = false
++if (gsFile.isFile()) {
++    try {
++        gsMatchesAppId = new groovy.json.JsonSlurper().parse(gsFile)?.client?.any {
++            it?.client_info?.android_client_info?.package_name == android.defaultConfig.applicationId
++        } == true
++    } catch (Exception ignored) {
++        gsMatchesAppId = false
++    }
++}
++if (!rootProject.ext.inuTelegramPkg || gsMatchesAppId) {
++    apply plugin: 'com.google.gms.google-services'
++} else {
++    logger.lifecycle("Skipping google-services plugin: google-services.json has no client for ${android.defaultConfig.applicationId}")
++}
+ 
+ if (!embedInuEngine && !externalEngines) return
+ 
+diff --git a/build.gradle b/build.gradle
+index 8ca806d533..c15706a800 100644
+--- a/build.gradle
++++ b/build.gradle
+@@ -86,6 +86,7 @@ def currentVerCode = System.getenv('INU_BUILD') ? Integer.parseInt(System.getenv
+ 
+ ext {
+   inuPluginless = (findProperty('inu.pluginless') ?: inuBuildProperties.getProperty('inu.pluginless', 'false')).toBoolean()
++  inuTelegramPkg = (findProperty('inu.telegramPkg') ?: inuBuildProperties.getProperty('inu.telegramPkg', System.getenv('INU_TELEGRAM_PKG') ?: 'false')).toBoolean()
+   verName = "${APP_VERSION_NAME}${commitId != null ? "-${commitId.take(7)}" : ''}"
+   verCode = currentVerCode
+   stockVerCode = Integer.parseInt(APP_VERSION_CODE)
+@@ -99,3 +100,15 @@ ext {
+     // outside a git-bash/WSL terminal) -- ccache is just an optional speedup
+   }
+ }
++
++subprojects {
++  ['com.android.application', 'com.android.library'].each { pluginId ->
++    plugins.withId(pluginId) {
++      android.defaultConfig.manifestPlaceholders += [
++        inuAppIcon: rootProject.ext.inuTelegramPkg ? '@mipmap/ic_launcher_stock' : '@mipmap/ic_launcher',
++        inuAppRoundIcon: rootProject.ext.inuTelegramPkg ? '@mipmap/ic_launcher_stock_round' : '@mipmap/ic_launcher_round',
++        inuStartTheme: rootProject.ext.inuTelegramPkg ? '@style/InuSplashStock' : '@style/Theme.TMessages.Start',
++      ]
++    }
++  }
++}
+diff --git a/buildSrc/src/main/kotlin/org/telegram/plugin/TelegramBuildAppPlugin.kt b/buildSrc/src/main/kotlin/org/telegram/plugin/TelegramBuildAppPlugin.kt
+index 7fb7045261..de52bb97db 100644
+--- a/buildSrc/src/main/kotlin/org/telegram/plugin/TelegramBuildAppPlugin.kt
++++ b/buildSrc/src/main/kotlin/org/telegram/plugin/TelegramBuildAppPlugin.kt
+@@ -11,6 +11,7 @@ import org.gradle.api.provider.Property
+ import org.gradle.kotlin.dsl.register
+ import org.telegram.tasks.GenerateStringResourceIdsAssetTask
+ import org.telegram.tasks.GenerateLottieMetadataAssetFileTask
++import org.telegram.tasks.GenerateTelegramPkgResTask
+ import org.telegram.tasks.TelegramStringsTask
+ 
+ /**
+@@ -149,5 +150,16 @@ class TelegramBuildAppPlugin : Plugin<Project> {
+ 
+             variant.sources.assets?.addGeneratedSourceDirectory(lottieTask, GenerateLottieMetadataAssetFileTask::outputDir)
+         }
++
++        val telegramPkg = project.rootProject.extensions.extraProperties.let { ext ->
++            ext.has("inuTelegramPkg") && ext.get("inuTelegramPkg") == true
++        }
++        if (telegramPkg) {
++            androidComponents.onVariants { variant ->
++                val suffix = variant.name.replaceFirstChar { it.uppercase() }
++                val resTask = project.tasks.register<GenerateTelegramPkgResTask>("generate${suffix}TelegramPkgRes")
++                variant.sources.res?.addGeneratedSourceDirectory(resTask, GenerateTelegramPkgResTask::outputDir)
++            }
++        }
+     }
+ }
+diff --git a/buildSrc/src/main/kotlin/org/telegram/tasks/GenerateTelegramPkgResTask.kt b/buildSrc/src/main/kotlin/org/telegram/tasks/GenerateTelegramPkgResTask.kt
+new file mode 100644
+index 0000000000..5a3303c209
+--- /dev/null
++++ b/buildSrc/src/main/kotlin/org/telegram/tasks/GenerateTelegramPkgResTask.kt
+@@ -0,0 +1,53 @@
++package org.telegram.tasks
++
++import org.gradle.api.DefaultTask
++import org.gradle.api.file.DirectoryProperty
++import org.gradle.api.tasks.OutputDirectory
++import org.gradle.api.tasks.TaskAction
++import java.io.File
++
++abstract class GenerateTelegramPkgResTask : DefaultTask() {
++    @get:OutputDirectory
++    abstract val outputDir: DirectoryProperty
++
++    @TaskAction
++    fun generate() {
++        val dir = outputDir.get().asFile
++        dir.deleteRecursively()
++        dir.mkdirs()
++
++        fun writeRes(rel: String, body: String) {
++            val target = File(dir, rel)
++            target.parentFile.mkdirs()
++            target.writeText(body, Charsets.UTF_8)
++        }
++
++        writeRes(
++            "xml/auth.xml",
++            """<?xml version="1.0" encoding="utf-8"?>
++<account-authenticator xmlns:android="http://schemas.android.com/apk/res/android"
++    android:accountType="org.telegram.messenger"
++    android:icon="@mipmap/ic_launcher_stock"
++    android:smallIcon="@mipmap/ic_launcher_stock"
++    android:label="@string/AppName"
++    android:accountPreferences="@xml/auth_menu"/>
++"""
++        )
++        writeRes(
++            "xml/sync_contacts.xml",
++            """<sync-adapter xmlns:android="http://schemas.android.com/apk/res/android"
++    android:contentAuthority="com.android.contacts"
++    android:accountType="org.telegram.messenger"/>
++"""
++        )
++        val appNameXml = """<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="AppName">Telegram</string>
++    <string name="AppNameBeta">Telegram Beta</string>
++</resources>
++"""
++        for (loc in listOf("values", "values-de", "values-es", "values-it", "values-nl", "values-pt-rBR", "values-ru", "values-uk")) {
++            writeRes("$loc/strings_telegram_pkg.xml", appNameXml)
++        }
++    }
++}

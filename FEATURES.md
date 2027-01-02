@@ -240,6 +240,7 @@ everything entinyGram has or had: features, then every patch. most things are to
 | FE187 | save messages as a picture | active | select up to 50 messages and turn them into a picture over the chat wallpaper, then share it or save it to the gallery; album photos become separate bubbles. off by default - *idea from [tele](https://github.com/gettele/android)* |
 | FE245 | stay in place after replying | active | while unread messages remain below, sending a reply keeps your reading position instead of jumping to the bottom. off by default |
 | FE246 | call the app Telegram | active | show the name Telegram in the launcher and inside the app while keeping the chosen icon; the system notification header keeps the package name. off by default |
+| FE286 | official Telegram package build | active | opt-in `org.telegram.messenger` APK build variant (`-Pinu.telegramPkg=true`, `cargo entiny build-apk --telegram-pkg`, CI `build_telegram_pkg`) with stock Telegram name, icon, splash, system account type and isolated in-app updater channel; off by default |
 | FE247 | inline markdown links | active | a message typed as `[text](https://…)` is sent as a link. off by default |
 | FE189 | reply by swiping either way | active | swiping a message right replies too, instead of going back; off by default |
 | FE208 | advanced in-chat search | active | optional combined server-side sender, media and date filters with local verification, regex toggle with a per-message time limit, case-sensitive toggle, operators `from:` `type:` `ext:` `after:` `before:`, "exact phrases" and `-exclusions`, matching inside hidden link targets and document file names, and three new filter items (links, stickers, forwarded) - *tracks [HushTelegram#139](https://github.com/SysAdminDoc/HushTelegram/issues/139)* |
@@ -1267,6 +1268,7 @@ every patch that ever existed on `main`, built from git history. `E` lived in th
 | E615 | thanos-empty-view | active | keep the delete animation from crashing on a row with no size | |
 | E616 | push-registration-writes | active | avoid full account saves during push registration | |
 | E629 | lifecycle-memory-leaks | active | release closed activities, chats, dialogs, rich message blocks, preview players, camera threads and voip listeners held across teardown | |
+| E636 | telegram-package-variant | active | opt-in org.telegram.messenger build variant with stock Telegram name, icon, splash, system account type and matching updater channel | |
 
 ### patches: inugram (572)
 
